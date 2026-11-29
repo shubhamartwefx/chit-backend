@@ -5,6 +5,10 @@ import {
   isValidIndianPhone,
   normalizePhone,
 } from '../../common/crypto';
+import {
+  formatChitDisplayId,
+  formatUserDisplayId,
+} from '../../common/display-id';
 import { aadhaarRevealFields } from '../../common/sensitive-data';
 import { badRequest, conflict, notFound } from '../../common/errors';
 import { env } from '../../config/env';
@@ -79,8 +83,10 @@ function formatUser(user: {
   gender?: string | null;
   dateOfBirth?: string | null;
 }) {
+  const id = user._id.toString();
   return {
-    id: user._id.toString(),
+    id,
+    displayId: formatUserDisplayId(id, user.role),
     name: user.name,
     phone: user.phone,
     countryCode: user.countryCode,
@@ -156,16 +162,20 @@ async function loadOperatorChits(filter: Record<string, unknown>) {
     .select('_id chitCode amountInLakhs members.numberOfTickets')
     .sort({ createdAt: 1 })
     .lean();
-  return chits.map((c) => ({
-    id: c._id.toString(),
-    chitCode: c.chitCode,
-    amountInLakhs: c.amountInLakhs,
-    bidderCount: (c.members ?? []).length,
-    ticketCount: (c.members ?? []).reduce(
-      (sum, m) => sum + (m.numberOfTickets ?? 1),
-      0
-    ),
-  }));
+  return chits.map((c) => {
+    const id = c._id.toString();
+    return {
+      id,
+      chitCode: c.chitCode,
+      chitDisplayId: formatChitDisplayId(c.chitCode, id),
+      amountInLakhs: c.amountInLakhs,
+      bidderCount: (c.members ?? []).length,
+      ticketCount: (c.members ?? []).reduce(
+        (sum, m) => sum + (m.numberOfTickets ?? 1),
+        0
+      ),
+    };
+  });
 }
 
 export type ListUsersQuery = {

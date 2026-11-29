@@ -1,4 +1,5 @@
 import { Types } from 'mongoose';
+import { formatChitDisplayId } from '../../common/display-id';
 import { badRequest, notFound } from '../../common/errors';
 import { JwtPayload } from '../../types/express';
 import { Chit, CHIT_STATUS } from '../chits/chit.model';
@@ -27,12 +28,14 @@ function toDto(doc: EventWithChit) {
   const chitIdStr = chit
     ? chit._id.toString()
     : (doc.chitId as Types.ObjectId).toString();
+  const chitCode = chit?.chitCode ?? '';
 
   return {
     id: doc._id.toString(),
     title: doc.title,
     chitId: chitIdStr,
-    chitCode: chit?.chitCode ?? '',
+    chitCode,
+    chitDisplayId: formatChitDisplayId(chitCode, chitIdStr),
     start: doc.start.toISOString(),
     end: doc.end.toISOString(),
     color: doc.color,

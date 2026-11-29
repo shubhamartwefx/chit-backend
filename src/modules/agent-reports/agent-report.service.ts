@@ -1,5 +1,10 @@
 import { Types } from 'mongoose';
 import {
+  formatAgentDisplayId,
+  formatBidderDisplayId,
+  formatChitDisplayId,
+} from '../../common/display-id';
+import {
   accessDenied,
   badRequest,
   notFound,
@@ -38,16 +43,22 @@ function formatReportDto(
     chitCode?: string | null;
   } = {}
 ) {
+  const agentId = r.agentId.toString();
+  const reporterId = r.reporterId.toString();
+  const chitId = r.chitId.toString();
   return {
     id: r._id.toString(),
-    agentId: r.agentId.toString(),
+    agentId,
+    agentDisplayId: formatAgentDisplayId(agentId),
     agentName: extras.agentName ?? 'Agent',
     agentStatus: extras.agentStatus ?? null,
-    reporterId: r.reporterId.toString(),
+    reporterId,
+    bidderDisplayId: formatBidderDisplayId(reporterId),
     reporterName: extras.reporterName ?? 'Bidder',
     reporterPhone: extras.reporterPhone ?? null,
-    chitId: r.chitId.toString(),
+    chitId,
     chitCode: extras.chitCode ?? null,
+    chitDisplayId: formatChitDisplayId(extras.chitCode, chitId),
     reason: r.reason,
     note: r.note ?? null,
     createdAt: r.createdAt.toISOString(),

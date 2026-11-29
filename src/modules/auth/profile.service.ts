@@ -6,6 +6,7 @@ import {
   normalizeAadhaar,
   normalizePhone,
 } from '../../common/crypto';
+import { formatUserDisplayId } from '../../common/display-id';
 import { badRequest, unauthorized } from '../../common/errors';
 import { env } from '../../config/env';
 import {
@@ -23,6 +24,7 @@ import type { UpdateProfileInput } from './auth.validation';
 
 export type NomineeSummary = {
   id: string;
+  displayId: string;
   name: string;
   phone: string;
   countryCode: string;
@@ -40,8 +42,10 @@ function toNomineeSummary(user: {
   aadhaarLast4?: string | null;
   role: string;
 }): NomineeSummary {
+  const id = user._id.toString();
   return {
-    id: user._id.toString(),
+    id,
+    displayId: formatUserDisplayId(id, user.role),
     name: user.name,
     phone: user.phone,
     countryCode: user.countryCode,
@@ -133,8 +137,10 @@ export class ProfileService {
 
     const nominees = await this.resolveNominees(user);
 
+    const id = user._id.toString();
     return {
-      id: user._id.toString(),
+      id,
+      displayId: formatUserDisplayId(id, user.role),
       name: user.name,
       phone: user.phone,
       phone2: user.phone2 ?? null,
