@@ -170,6 +170,15 @@ export class SuperAdminController {
     }
   }
 
+  async listAgentReports(req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await superAdminService.listAgentReports(req.params.id);
+      sendSuccessWithKey(res, data, 'OK');
+    } catch (err) {
+      next(err);
+    }
+  }
+
   async listReports(req: Request, res: Response, next: NextFunction) {
     try {
       const data = await superAdminService.listReports(
