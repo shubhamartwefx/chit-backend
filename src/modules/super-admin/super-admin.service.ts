@@ -5,6 +5,10 @@ import {
   isValidIndianPhone,
   normalizePhone,
 } from '../../common/crypto';
+import {
+  formatChitDisplayId,
+  formatUserDisplayId,
+} from '../../common/display-id';
 import { aadhaarRevealFields } from '../../common/sensitive-data';
 import { badRequest, conflict, notFound } from '../../common/errors';
 import { env } from '../../config/env';
@@ -44,6 +48,8 @@ import {
   agentSubscriptionService,
   bidderSubscriptionService,
 } from '../agent-subscriptions';
+import { AgentReport } from '../agent-reports/agent-report.model';
+import { agentReportService } from '../agent-reports/agent-report.service';
 
 function assertIdentity(phone: string, aadhaarNumber: string): string {
   if (!isValidIndianPhone(phone)) {
@@ -79,8 +85,10 @@ function formatUser(user: {
   gender?: string | null;
   dateOfBirth?: string | null;
 }) {
+  const id = user._id.toString();
   return {
-    id: user._id.toString(),
+    id,
+    displayId: formatUserDisplayId(id, user.role),
     name: user.name,
     phone: user.phone,
     countryCode: user.countryCode,
@@ -156,16 +164,20 @@ async function loadOperatorChits(filter: Record<string, unknown>) {
     .select('_id chitCode amountInLakhs members.numberOfTickets')
     .sort({ createdAt: 1 })
     .lean();
-  return chits.map((c) => ({
-    id: c._id.toString(),
-    chitCode: c.chitCode,
-    amountInLakhs: c.amountInLakhs,
-    bidderCount: (c.members ?? []).length,
-    ticketCount: (c.members ?? []).reduce(
-      (sum, m) => sum + (m.numberOfTickets ?? 1),
-      0
-    ),
-  }));
+  return chits.map((c) => {
+    const id = c._id.toString();
+    return {
+      id,
+      chitCode: c.chitCode,
+      chitDisplayId: formatChitDisplayId(c.chitCode, id),
+      amountInLakhs: c.amountInLakhs,
+      bidderCount: (c.members ?? []).length,
+      ticketCount: (c.members ?? []).reduce(
+        (sum, m) => sum + (m.numberOfTickets ?? 1),
+        0
+      ),
+    };
+  });
 }
 
 export type ListUsersQuery = {
@@ -226,12 +238,21 @@ async function loadAgentListStats(
   }
   if (agentIds.length === 0) return map;
 
-  const chits = await Chit.find({
-    agentId: { $in: agentIds.map((id) => new Types.ObjectId(id)) },
-    status: { $ne: CHIT_STATUS.DELETED },
-  })
-    .select('agentId members.reports')
-    .lean();
+  const objectIds = agentIds.map((id) => new Types.ObjectId(id));
+
+  const [chits, reportRows] = await Promise.all([
+    Chit.find({
+      agentId: { $in: objectIds },
+      status: { $ne: CHIT_STATUS.DELETED },
+    })
+      .select('agentId')
+      .lean(),
+    // Bidder → agent reports (AgentReport), not member reports on bidders.
+    AgentReport.aggregate<{ _id: Types.ObjectId; count: number }>([
+      { $match: { agentId: { $in: objectIds } } },
+      { $group: { _id: '$agentId', count: { $sum: 1 } } },
+    ]),
+  ]);
 
   for (const chit of chits) {
     const agentId = chit.agentId?.toString();
@@ -239,12 +260,15 @@ async function loadAgentListStats(
     const entry = map.get(agentId);
     if (!entry) continue;
     entry.chitCount += 1;
-    for (const member of chit.members ?? []) {
-      entry.reportCount += Array.isArray(member.reports)
-        ? member.reports.length
-        : 0;
-    }
   }
+
+  for (const row of reportRows) {
+    const agentId = row._id.toString();
+    const entry = map.get(agentId);
+    if (!entry) continue;
+    entry.reportCount = row.count;
+  }
+
   return map;
 }
 
@@ -362,9 +386,10 @@ export class SuperAdminService {
       throw notFound('Agent not found');
     }
 
-    const [chits, nominees] = await Promise.all([
+    const [chits, nominees, reportCount] = await Promise.all([
       loadOperatorChits({ agentId: user._id }),
       loadNominees(user.nominees),
+      AgentReport.countDocuments({ agentId: user._id }),
     ]);
     const address = user.currentAddress ?? user.aadhaarAddress ?? null;
     const aadhaarVerified = isAadhaarVerified(user);
@@ -377,6 +402,7 @@ export class SuperAdminService {
       aadhaarStatus: aadhaarVerified ? ('verified' as const) : ('pending' as const),
       nominees,
       chitCount: chits.length,
+      reportCount,
       chits,
     };
   }
@@ -499,6 +525,11 @@ export class SuperAdminService {
 
   async listBidderReports(bidderId: string) {
     return operatorBidderService.listBidderReportsPlatform(bidderId);
+  }
+
+  /** Bidder reports filed against a specific agent (AgentReport collection). */
+  async listAgentReports(agentId: string) {
+    return agentReportService.listReportsAgainstAgentPlatform(agentId);
   }
 
   async listReports(query: ListOperatorReportsQueryInput) {

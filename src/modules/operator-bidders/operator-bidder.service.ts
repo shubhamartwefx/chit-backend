@@ -5,6 +5,12 @@ import {
   isValidIndianPhone,
   normalizePhone,
 } from '../../common/crypto';
+import {
+  formatAgentDisplayId,
+  formatBidderDisplayId,
+  formatChitDisplayId,
+  parseDisplayIdSuffix,
+} from '../../common/display-id';
 import { aadhaarRevealFields } from '../../common/sensitive-data';
 import { badRequest, conflict, notFound } from '../../common/errors';
 import { env } from '../../config/env';
@@ -74,8 +80,11 @@ function formatBidder(
       user.verificationMethod === 'digilocker'
   );
 
+  const id = user._id.toString();
   return {
-    id: user._id.toString(),
+    id,
+    displayId: formatBidderDisplayId(id),
+    bidderDisplayId: formatBidderDisplayId(id),
     name: user.name,
     phone: user.phone,
     countryCode: user.countryCode,
@@ -385,13 +394,10 @@ export class OperatorBidderService {
     const qDigits = qRaw.replace(/\D/g, '');
     const isObjectId = /^[a-fA-F0-9]{24}$/.test(qRaw);
     const isExactPhone = qDigits.length === 10 && isValidIndianPhone(qDigits);
-    // Display id shown in the UI: "BD-XXXX-XXXX" = last 8 hex chars of _id.
-    const displayIdMatch = /^(?:BD-?)?([a-fA-F0-9]{4})-?([a-fA-F0-9]{4})$/i.exec(qRaw);
-    const looksLikeDisplayId = /^BD|-|[a-f]/i.test(qRaw);
+    // Display id shown in the UI: "BD-XXXX XXXX" = last 8 hex chars of _id.
+    const looksLikeDisplayId = /^BD|[- ]|[a-f]/i.test(qRaw);
     const displayIdSuffix =
-      displayIdMatch && looksLikeDisplayId
-        ? `${displayIdMatch[1]}${displayIdMatch[2]}`.toLowerCase()
-        : null;
+      looksLikeDisplayId ? parseDisplayIdSuffix(qRaw) : null;
 
     /**
      * Exact phone / id lookup is global so an agent can enroll an existing
@@ -681,14 +687,18 @@ export class OperatorBidderService {
           }
         : null,
       nominees,
-      chits: chits.map((c) => ({
-        id: c._id.toString(),
-        chitCode: c.chitCode,
-        amountInLakhs: c.amountInLakhs,
-        numberOfTickets:
-          (c.members ?? []).find((m) => m.bidderId.toString() === bidderId)
-            ?.numberOfTickets ?? 1,
-      })),
+      chits: chits.map((c) => {
+        const id = c._id.toString();
+        return {
+          id,
+          chitCode: c.chitCode,
+          chitDisplayId: formatChitDisplayId(c.chitCode, id),
+          amountInLakhs: c.amountInLakhs,
+          numberOfTickets:
+            (c.members ?? []).find((m) => m.bidderId.toString() === bidderId)
+              ?.numberOfTickets ?? 1,
+        };
+      }),
       chitsByAmount: Array.from(amountBuckets.values()).sort(
         (a, b) => b.amountInLakhs - a.amountInLakhs
       ),
@@ -749,6 +759,7 @@ export class OperatorBidderService {
     const items: Array<{
       chitId: string;
       chitCode: string;
+      chitDisplayId: string;
       reason: string;
       note: string | null;
       reportedBy: string | null;
@@ -762,9 +773,11 @@ export class OperatorBidderService {
       );
       if (!member || !Array.isArray(member.reports)) continue;
       for (const report of member.reports) {
+        const chitId = chit._id.toString();
         items.push({
-          chitId: chit._id.toString(),
+          chitId,
           chitCode: chit.chitCode,
+          chitDisplayId: formatChitDisplayId(chit.chitCode, chitId),
           reason: report.reason,
           note: report.note ?? null,
           reportedBy: report.reportedBy
@@ -979,17 +992,21 @@ export class OperatorBidderService {
         ? row.reportId.toString()
         : String(new Date(row.createdAt).getTime());
       const chitId = row.chitId.toString();
+      const reportedBy = row.reportedBy ? row.reportedBy.toString() : null;
       return {
         id: `${chitId}-${bidderId}-${reportId}`,
         reportId,
         bidderId,
+        bidderDisplayId: formatBidderDisplayId(bidderId),
         bidderName: row.bidderName ?? null,
         bidderPhone: row.bidderPhone ?? null,
         chitId,
         chitCode: row.chitCode,
+        chitDisplayId: formatChitDisplayId(row.chitCode, chitId),
         reason: row.reason,
         note: row.note ?? null,
-        reportedBy: row.reportedBy ? row.reportedBy.toString() : null,
+        reportedBy,
+        agentDisplayId: reportedBy ? formatAgentDisplayId(reportedBy) : null,
         reportedByName: row.reportedByName ?? null,
         createdAt: row.createdAt,
         reportCountForBidder: countByBidder.get(bidderId) ?? 1,
@@ -1121,9 +1138,11 @@ export class OperatorBidderService {
         const member = (c.members ?? []).find(
           (m) => m.bidderId.toString() === bidderId
         );
+        const id = c._id.toString();
         return {
-          id: c._id.toString(),
+          id,
           chitCode: c.chitCode,
+          chitDisplayId: formatChitDisplayId(c.chitCode, id),
           amountInLakhs: c.amountInLakhs,
           numberOfTickets: member?.numberOfTickets ?? 1,
           bidderCount: (c.members ?? []).length,
@@ -1151,6 +1170,7 @@ export class OperatorBidderService {
     const items: Array<{
       chitId: string;
       chitCode: string;
+      chitDisplayId: string;
       reason: string;
       note: string | null;
       reportedBy: string | null;
@@ -1164,9 +1184,11 @@ export class OperatorBidderService {
       );
       if (!member || !Array.isArray(member.reports)) continue;
       for (const report of member.reports) {
+        const chitId = chit._id.toString();
         items.push({
-          chitId: chit._id.toString(),
+          chitId,
           chitCode: chit.chitCode,
+          chitDisplayId: formatChitDisplayId(chit.chitCode, chitId),
           reason: report.reason,
           note: report.note ?? null,
           reportedBy: report.reportedBy

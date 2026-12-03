@@ -1,5 +1,10 @@
 import { FilterQuery, Types } from 'mongoose';
 import {
+  formatAgentDisplayId,
+  formatBidderDisplayId,
+  formatChitDisplayId,
+} from '../../common/display-id';
+import {
   accessDenied,
   badRequest,
   conflict,
@@ -275,8 +280,10 @@ function toMemberDto(
   const bidder = member.bidderId;
   if (bidder && typeof bidder === 'object' && '_id' in bidder) {
     const populated = bidder as PopulatedBidder;
+    const bidderId = populated._id.toString();
     return {
-      bidderId: populated._id.toString(),
+      bidderId,
+      bidderDisplayId: formatBidderDisplayId(bidderId),
       name: populated.name ?? null,
       phone: populated.phone ?? null,
       numberOfTickets: member.numberOfTickets,
@@ -286,8 +293,10 @@ function toMemberDto(
       reportCount,
     };
   }
+  const bidderId = (bidder as Types.ObjectId).toString();
   return {
-    bidderId: (bidder as Types.ObjectId).toString(),
+    bidderId,
+    bidderDisplayId: formatBidderDisplayId(bidderId),
     name: null,
     phone: null,
     numberOfTickets: member.numberOfTickets,
@@ -396,9 +405,11 @@ function toChitDto(
   const ticketCount = sumTickets(allMembers);
   const ticketsRemaining = Math.max(0, chit.maxBidders - ticketCount);
 
+  const id = chit._id.toString();
   const base = {
-    id: chit._id.toString(),
+    id,
     chitCode: chit.chitCode,
+    chitDisplayId: formatChitDisplayId(chit.chitCode, id),
     type: chit.type,
     amountInLakhs: chit.amountInLakhs,
     govtBettingAmount: chit.govtBettingAmount,
@@ -419,6 +430,7 @@ function toChitDto(
     isTicketFull: ticketCount >= chit.maxBidders,
     status: chit.status,
     agentId,
+    agentDisplayId: agentId ? formatAgentDisplayId(agentId) : null,
     agentName: options?.agentName ?? null,
     branchStoreId: chit.branchStoreId
       ? chit.branchStoreId.toString()

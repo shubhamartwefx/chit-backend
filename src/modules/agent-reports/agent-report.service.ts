@@ -1,5 +1,10 @@
 import { Types } from 'mongoose';
 import {
+  formatAgentDisplayId,
+  formatBidderDisplayId,
+  formatChitDisplayId,
+} from '../../common/display-id';
+import {
   accessDenied,
   badRequest,
   notFound,
@@ -38,16 +43,22 @@ function formatReportDto(
     chitCode?: string | null;
   } = {}
 ) {
+  const agentId = r.agentId.toString();
+  const reporterId = r.reporterId.toString();
+  const chitId = r.chitId.toString();
   return {
     id: r._id.toString(),
-    agentId: r.agentId.toString(),
+    agentId,
+    agentDisplayId: formatAgentDisplayId(agentId),
     agentName: extras.agentName ?? 'Agent',
     agentStatus: extras.agentStatus ?? null,
-    reporterId: r.reporterId.toString(),
+    reporterId,
+    bidderDisplayId: formatBidderDisplayId(reporterId),
     reporterName: extras.reporterName ?? 'Bidder',
     reporterPhone: extras.reporterPhone ?? null,
-    chitId: r.chitId.toString(),
+    chitId,
     chitCode: extras.chitCode ?? null,
+    chitDisplayId: formatChitDisplayId(extras.chitCode, chitId),
     reason: r.reason,
     note: r.note ?? null,
     createdAt: r.createdAt.toISOString(),
@@ -168,15 +179,48 @@ export class AgentReportService {
       throw accessDenied('Only agents can list reports filed against them');
     }
 
+    return this.listReportsForAgentId(actor.sub, query);
+  }
+
+  /**
+   * Platform / super-admin: all bidder reports filed against one agent.
+   */
+  async listReportsAgainstAgentPlatform(agentId: string) {
+    if (!Types.ObjectId.isValid(agentId)) {
+      throw notFound('Agent not found');
+    }
+    const agent = await User.findById(agentId).select('role').lean();
+    if (!agent || agent.role !== USER_ROLES.AGENT) {
+      throw notFound('Agent not found');
+    }
+
+    const reports = await AgentReport.find({
+      agentId: new Types.ObjectId(agentId),
+    })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const items = await this.enrichReports(reports);
+    return {
+      agentId,
+      total: items.length,
+      items,
+    };
+  }
+
+  private async listReportsForAgentId(
+    agentId: string,
+    query: ListAgentReportsQueryInput
+  ) {
     const filter: Record<string, unknown> = {
-      agentId: new Types.ObjectId(actor.sub),
+      agentId: new Types.ObjectId(agentId),
     };
 
     const page = query.page ?? 1;
     const limit = query.limit ?? 50;
     const skip = (page - 1) * limit;
 
-    let reports = await AgentReport.find(filter)
+    const reports = await AgentReport.find(filter)
       .sort({ createdAt: -1 })
       .lean();
 

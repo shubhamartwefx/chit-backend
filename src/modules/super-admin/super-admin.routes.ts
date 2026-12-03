@@ -149,6 +149,13 @@ router.get(
   (req, res, next) => superAdminController.getAgentSubscriptions(req, res, next)
 );
 
+router.get(
+  '/agents/:id/reports',
+  authorizeIf(canListPlatformUsers),
+  validate(resourceIdParamsSchema, 'params'),
+  (req, res, next) => superAdminController.listAgentReports(req, res, next)
+);
+
 router.post(
   '/bidders',
   authorizeIf(canCreateBranchStoreUser),

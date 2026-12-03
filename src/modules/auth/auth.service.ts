@@ -197,6 +197,11 @@ export class AuthService {
     user.lastLoginAt = new Date();
     await user.save();
 
+    // Super Admin: one active login family — revoke other devices/browsers.
+    if (user.role === USER_ROLES.SUPER_ADMIN) {
+      await tokenService.revokeAllSessionsForUser(user._id.toString());
+    }
+
     const tokens = await tokenService.issueTokenPair(user, meta);
 
     return {
@@ -240,6 +245,10 @@ export class AuthService {
 
     user.lastLoginAt = new Date();
     await user.save();
+
+    if (user.role === USER_ROLES.SUPER_ADMIN) {
+      await tokenService.revokeAllSessionsForUser(user._id.toString());
+    }
 
     const tokens = await tokenService.issueTokenPair(user, meta);
 

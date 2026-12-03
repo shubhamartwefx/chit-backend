@@ -1,5 +1,10 @@
 import { Types } from 'mongoose';
 import { isValidIndianPhone } from '../../common/crypto';
+import {
+  formatUserDisplayId,
+  parseDisplayIdPrefix,
+  parseDisplayIdSuffix,
+} from '../../common/display-id';
 import { accessDenied, badRequest } from '../../common/errors';
 import { JwtPayload } from '../../types/express';
 import { USER_ROLES, UserRole } from '../../config/roles';
@@ -23,10 +28,11 @@ const SEARCHABLE_ROLES: Partial<Record<UserRole, readonly DirectoryRole[]>> = {
 const DISPLAY_ID_PREFIX_ROLE: Record<string, DirectoryRole> = {
   BD: USER_ROLES.BIDDER,
   AG: USER_ROLES.AGENT,
+  AGN: USER_ROLES.AGENT,
 };
 
 export const DIRECTORY_QUERY_HINT =
-  'Enter a 10-digit phone number or an ID like BD-1A2B-3C4D';
+  'Enter a 10-digit phone number or an ID like BD-1A2B 3C4D';
 
 type Lookup =
   | { kind: 'objectId'; id: Types.ObjectId }
@@ -35,9 +41,8 @@ type Lookup =
 
 /**
  * Only exact identifiers are accepted so the directory can't be used to
- * browse users platform-wide. Display ids are the UI codes from
- * `formatEntityCode` on the frontend: `PREFIX-XXXX-XXXX`, the last 8 hex
- * characters of the Mongo id.
+ * browse users platform-wide. Display ids are `{PREFIX}-{XXXX} {XXXX}` from
+ * the last 8 hex characters of the Mongo id.
  */
 function parseLookup(rawQuery: string): Lookup {
   const q = rawQuery.trim();
@@ -56,13 +61,13 @@ function parseLookup(rawQuery: string): Lookup {
     }
   }
 
-  const displayId = /^(?:(AG|BD)-?)?([a-f0-9]{4})-?([a-f0-9]{4})$/i.exec(q);
-  if (displayId) {
-    const [, prefix, head, tail] = displayId;
+  const suffix = parseDisplayIdSuffix(q);
+  if (suffix) {
+    const prefix = parseDisplayIdPrefix(q);
     return {
       kind: 'displayId',
-      suffix: `${head}${tail}`.toLowerCase(),
-      role: prefix ? DISPLAY_ID_PREFIX_ROLE[prefix.toUpperCase()] : null,
+      suffix,
+      role: prefix ? DISPLAY_ID_PREFIX_ROLE[prefix] ?? null : null,
     };
   }
 
@@ -155,6 +160,7 @@ export class DirectoryService {
         const id = String(user._id);
         return {
           id,
+          displayId: formatUserDisplayId(id, user.role),
           name: user.name,
           phone: user.phone,
           countryCode: user.countryCode,
@@ -178,10 +184,11 @@ export class DirectoryService {
     return {
       bidderId,
       total,
-      items: items.map(({ reason, note, chitCode, createdAt }) => ({
+      items: items.map(({ reason, note, chitCode, chitDisplayId, createdAt }) => ({
         reason,
         note,
         chitCode,
+        chitDisplayId,
         createdAt,
       })),
     };
