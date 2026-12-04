@@ -1,4 +1,4 @@
-import { Types } from 'mongoose';
+import { FilterQuery, Types } from 'mongoose';
 import { badRequest, conflict, notFound } from '../../common/errors';
 import { USER_ROLES } from '../../config/roles';
 import { JwtPayload } from '../../types/express';
@@ -7,6 +7,7 @@ import {
   buildChitScopeFilter,
   buildScopedChitByIdFilter,
 } from '../chits/chit.scope';
+import { User } from '../users/user.model';
 import {
   AgentTakenMonthDetailInput,
   BidderPaymentMonthDetailInput,
@@ -23,17 +24,23 @@ import {
   InstallmentKind,
 } from './installment.model';
 
-function toDto(doc: IInstallmentDocument | Record<string, unknown>) {
+function toDto(
+  doc: IInstallmentDocument | Record<string, unknown>,
+  extras?: { bidderName?: string | null; bidderPhone?: string | null }
+) {
   const d = doc as IInstallmentDocument;
+  const kind = d.kind ?? INSTALLMENT_KIND.BIDDER_PAYMENT;
   return {
     id: d._id.toString(),
     chitId: d.chitId.toString(),
     bidderId: d.bidderId ? d.bidderId.toString() : null,
+    bidderName: extras?.bidderName ?? null,
+    bidderPhone: extras?.bidderPhone ?? null,
     monthNumber: d.monthNumber,
     amount: d.amount,
     balanceAmount: d.balanceAmount ?? 0,
     status: d.status,
-    kind: d.kind ?? INSTALLMENT_KIND.BIDDER_PAYMENT,
+    kind,
     paidAt: d.paidAt ?? null,
     note: d.note ?? null,
     skipReason: d.skipReason ?? null,
@@ -41,6 +48,32 @@ function toDto(doc: IInstallmentDocument | Record<string, unknown>) {
     createdAt: d.createdAt,
     updatedAt: d.updatedAt,
   };
+}
+
+async function resolveBidderInfoById(
+  bidderIds: Array<string | null | undefined>
+): Promise<Map<string, { name: string | null; phone: string | null }>> {
+  const unique = [
+    ...new Set(
+      bidderIds.filter((id): id is string => typeof id === 'string' && !!id)
+    ),
+  ];
+  if (unique.length === 0) return new Map();
+
+  const users = await User.find({
+    _id: { $in: unique.map((id) => new Types.ObjectId(id)) },
+  })
+    .select('name phone')
+    .lean();
+
+  const map = new Map<string, { name: string | null; phone: string | null }>();
+  for (const u of users) {
+    map.set(u._id.toString(), {
+      name: u.name ?? null,
+      phone: u.phone ?? null,
+    });
+  }
+  return map;
 }
 
 function isDuplicateKeyError(err: unknown): boolean {
@@ -377,12 +410,25 @@ export class InstallmentService {
       throw notFound('Chit not found');
     }
 
-    const filter: Record<string, unknown> = {
+    const filter: FilterQuery<IInstallmentDocument> = {
       chitId: chit._id,
     };
 
     if (actor.role === USER_ROLES.BIDDER) {
-      filter.bidderId = new Types.ObjectId(actor.sub);
+      // Own payment rows + chit-wide month events (agent taken / skip).
+      filter.$or = [
+        { bidderId: new Types.ObjectId(actor.sub) },
+        {
+          kind: {
+            $in: [INSTALLMENT_KIND.AGENT_TAKEN, INSTALLMENT_KIND.MONTH_SKIP],
+          },
+        },
+        // Paid collection rows for completed months (who / amount / date).
+        {
+          kind: INSTALLMENT_KIND.BIDDER_PAYMENT,
+          status: INSTALLMENT_STATUS.PAID,
+        },
+      ];
     } else if (query.bidderId) {
       filter.bidderId = new Types.ObjectId(query.bidderId);
     }
@@ -407,8 +453,19 @@ export class InstallmentService {
       Installment.countDocuments(filter),
     ]);
 
+    const bidderInfo = await resolveBidderInfoById(
+      items.map((doc) => (doc.bidderId ? doc.bidderId.toString() : null))
+    );
+
     return {
-      items: items.map((doc) => toDto(doc as unknown as IInstallmentDocument)),
+      items: items.map((doc) => {
+        const bidderId = doc.bidderId ? doc.bidderId.toString() : null;
+        const info = bidderId ? bidderInfo.get(bidderId) : undefined;
+        return toDto(doc as unknown as IInstallmentDocument, {
+          bidderName: info?.name ?? null,
+          bidderPhone: info?.phone ?? null,
+        });
+      }),
       pagination: {
         page,
         limit,
