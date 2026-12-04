@@ -95,6 +95,10 @@ router.post(
   (req, res, next) => authController.securityConfigure(req, res, next)
 );
 
+router.post('/security/request-disable-otp', authenticate, otpLimiter, (req, res, next) =>
+  authController.requestDisable2faOtp(req, res, next)
+);
+
 router.post(
   '/security/unlock',
   authenticate,

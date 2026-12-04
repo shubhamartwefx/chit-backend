@@ -3,9 +3,10 @@ import {
   AuthenticationResponseJSON,
   RegistrationResponseJSON,
 } from '@simplewebauthn/server';
-import { badRequest, unauthorized } from '../../common/errors';
+import { accessDenied, badRequest, unauthorized } from '../../common/errors';
 import { env } from '../../config/env';
 import { User } from '../users/user.model';
+import { otpService } from '../otp/otp.service';
 import { biometricService } from './biometric.service';
 import {
   assertSecurityMethodAllowed,
@@ -25,6 +26,7 @@ export interface SecurityConfigureInput {
   pin?: string;
   currentPin?: string;
   totp?: string;
+  otp?: string;
   webauthnResponse?: RegistrationResponseJSON | AuthenticationResponseJSON;
 }
 
@@ -213,11 +215,67 @@ export class SecurityService {
     throw badRequest('Unsupported security method');
   }
 
+  /**
+   * Send SMS OTP so the logged-in user can disable TOTP without an authenticator.
+   */
+  async requestDisableOtp(userId: string) {
+    const user = await User.findById(userId).select(
+      'role phone countryCode aadhaarFingerprint totpEnabled'
+    );
+    if (!user) throw unauthorized('User not found');
+    if (!isTwoFaAllowedForRole(user.role)) {
+      throw accessDenied('2FA is not available for this role');
+    }
+    if (!user.totpEnabled) {
+      throw badRequest('2FA is not enabled');
+    }
+
+    const phone = user.phone;
+    const { expiresInMinutes } = await otpService.createAndSend({
+      phone,
+      countryCode: user.countryCode || '+91',
+      aadhaarFingerprint: user.aadhaarFingerprint,
+      role: user.role,
+      userId: user._id,
+    });
+
+    return {
+      maskedPhone: `${'*'.repeat(6)}${phone.slice(-4)}`,
+      expiresInMinutes,
+      ...(otpService.isMock && env.NODE_ENV === 'development'
+        ? { mockOtpHint: env.MOCK_OTP }
+        : {}),
+    };
+  }
+
   private async disable(userId: string, input: SecurityConfigureInput) {
     if (input.method === SECURITY_METHODS.TOTP) {
-      if (!input.totp) throw badRequest('totp is required to disable 2FA');
-      await twoFaService.disable(userId, input.totp);
-      return { method: SECURITY_METHODS.TOTP, enabled: false };
+      if (input.totp && !input.otp) {
+        await twoFaService.disableWithTotp(userId, input.totp);
+        return { method: SECURITY_METHODS.TOTP, enabled: false };
+      }
+      if (input.otp && !input.totp) {
+        const user = await User.findById(userId).select(
+          'role phone totpEnabled'
+        );
+        if (!user) throw unauthorized('User not found');
+        if (!isTwoFaAllowedForRole(user.role)) {
+          throw accessDenied('2FA is not available for this role');
+        }
+        if (!user.totpEnabled) {
+          throw badRequest('2FA is not enabled');
+        }
+        await otpService.verify({
+          phone: user.phone,
+          role: user.role,
+          otp: input.otp,
+        });
+        await twoFaService.clearTotp(userId);
+        return { method: SECURITY_METHODS.TOTP, enabled: false };
+      }
+      throw badRequest(
+        'Provide exactly one of authenticator code (totp) or SMS OTP (otp) to disable 2FA'
+      );
     }
 
     if (input.method === SECURITY_METHODS.SCREEN_LOCK) {

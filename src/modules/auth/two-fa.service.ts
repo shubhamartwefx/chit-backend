@@ -82,7 +82,7 @@ export class TwoFaService {
     return { enabled: true };
   }
 
-  async disable(userId: string, totp: string) {
+  async disableWithTotp(userId: string, totp: string) {
     const user = await User.findById(userId).select(
       '+totpSecret role totpEnabled'
     );
@@ -97,6 +97,22 @@ export class TwoFaService {
       throw unauthorized('Invalid authenticator code');
     }
 
+    return this.clearTotp(userId);
+  }
+
+  /** Clear TOTP after the caller has already verified identity (TOTP or SMS OTP). */
+  async clearTotp(userId: string) {
+    const user = await User.findById(userId).select(
+      '+totpSecret +totpPendingSecret role totpEnabled'
+    );
+    if (!user) throw unauthorized('User not found');
+    if (!isTwoFaAllowedForRole(user.role)) {
+      throw accessDenied('2FA is not available for this role');
+    }
+    if (!user.totpEnabled) {
+      throw badRequest('2FA is not enabled');
+    }
+
     user.totpEnabled = false;
     user.totpSecret = null;
     user.totpPendingSecret = null;
@@ -104,6 +120,11 @@ export class TwoFaService {
     await user.save();
 
     return { enabled: false };
+  }
+
+  /** @deprecated Prefer disableWithTotp — kept for any lingering callers. */
+  async disable(userId: string, totp: string) {
+    return this.disableWithTotp(userId, totp);
   }
 }
 
