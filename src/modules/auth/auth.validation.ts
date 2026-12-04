@@ -66,14 +66,34 @@ const totpCodeSchema = z
   .string()
   .regex(/^\d{6}$/, 'Authenticator code must be exactly 6 digits');
 
-export const securityConfigureSchema = z.object({
-  method: z.enum(['totp', 'screen_lock', 'biometric']),
-  enabled: z.boolean(),
-  pin: pinSchema.optional(),
-  currentPin: pinSchema.optional(),
-  totp: totpCodeSchema.optional(),
-  webauthnResponse: z.record(z.string(), z.unknown()).optional(),
-});
+const otpCodeSchema = z
+  .string()
+  .regex(/^\d{6}$/, 'OTP must be exactly 6 digits');
+
+export const securityConfigureSchema = z
+  .object({
+    method: z.enum(['totp', 'screen_lock', 'biometric']),
+    enabled: z.boolean(),
+    pin: pinSchema.optional(),
+    currentPin: pinSchema.optional(),
+    totp: totpCodeSchema.optional(),
+    otp: otpCodeSchema.optional(),
+    webauthnResponse: z.record(z.string(), z.unknown()).optional(),
+  })
+  .superRefine((val, ctx) => {
+    if (val.method === 'totp' && val.enabled === false) {
+      const hasTotp = Boolean(val.totp);
+      const hasOtp = Boolean(val.otp);
+      if (hasTotp === hasOtp) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message:
+            'Provide exactly one of authenticator code (totp) or SMS OTP (otp) to disable 2FA',
+          path: hasTotp && hasOtp ? ['otp'] : ['totp'],
+        });
+      }
+    }
+  });
 
 export type SecurityConfigureInput = z.infer<typeof securityConfigureSchema>;
 

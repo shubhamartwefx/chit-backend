@@ -146,6 +146,15 @@ export class AuthController {
     }
   }
 
+  async requestDisable2faOtp(req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await securityService.requestDisableOtp(req.user!.sub);
+      sendSuccess(res, data, API_MESSAGES.OTP_SENT);
+    } catch (err) {
+      next(err);
+    }
+  }
+
   async securityUnlock(req: Request, res: Response, next: NextFunction) {
     try {
       const data = await securityService.unlock(
