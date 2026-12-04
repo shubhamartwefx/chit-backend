@@ -264,10 +264,11 @@ function toMemberDto(
     joinedAt: Date;
     reports?: IMemberReport[];
   },
-  extras?: { paidMonths?: number }
+  extras?: { paidMonths?: number; publicOnly?: boolean }
 ) {
+  const publicOnly = extras?.publicOnly === true;
   const reports = Array.isArray(member.reports) ? member.reports : [];
-  const latest = reports.length > 0 ? reports[reports.length - 1] : null;
+  const latest = !publicOnly && reports.length > 0 ? reports[reports.length - 1] : null;
   const latestReport = latest
     ? {
         reason: latest.reason,
@@ -275,7 +276,7 @@ function toMemberDto(
         createdAt: latest.createdAt,
       }
     : null;
-  const reportCount = reports.length;
+  const reportCount = publicOnly ? 0 : reports.length;
 
   const bidder = member.bidderId;
   if (bidder && typeof bidder === 'object' && '_id' in bidder) {
@@ -316,21 +317,26 @@ function memberBidderIdString(
   return (bidderId as Types.ObjectId).toString();
 }
 
-function filterMembersForActor(
+/**
+ * Bidder clients may see all enrolled members (name/phone only).
+ * Report payloads stay operator-scoped via `publicOnly` on toMemberDto.
+ */
+function membersForActorResponse(
   members: IChitMember[],
-  actor?: ChitActor
+  _actor?: ChitActor
 ): IChitMember[] {
-  if (actor?.role !== USER_ROLES.BIDDER) {
-    return members;
-  }
-  return members.filter(
-    (m) => memberBidderIdString(m.bidderId) === actor.sub
-  );
+  return members;
 }
 
-async function resolveAgentNamesById(
+type AgentPublicInfo = {
+  name: string | null;
+  phone: string | null;
+  status: string;
+};
+
+async function resolveAgentInfoById(
   agentIds: Array<string | null | undefined>
-): Promise<Map<string, string>> {
+): Promise<Map<string, AgentPublicInfo>> {
   const unique = [
     ...new Set(
       agentIds.filter((id): id is string => typeof id === 'string' && !!id)
@@ -341,12 +347,16 @@ async function resolveAgentNamesById(
   const users = await User.find({
     _id: { $in: unique.map((id) => new Types.ObjectId(id)) },
   })
-    .select('name')
+    .select('name phone status')
     .lean();
 
-  const map = new Map<string, string>();
+  const map = new Map<string, AgentPublicInfo>();
   for (const u of users) {
-    if (u.name) map.set(u._id.toString(), u.name);
+    map.set(u._id.toString(), {
+      name: u.name ?? null,
+      phone: u.phone ?? null,
+      status: u.status ?? 'active',
+    });
   }
   return map;
 }
@@ -394,16 +404,20 @@ function toChitDto(
     includeMembers?: boolean;
     actor?: ChitActor;
     agentName?: string | null;
+    agentPhone?: string | null;
+    agentStatus?: string | null;
     paidMonthsByBidder?: Map<string, number>;
   }
 ) {
   const completedMonths = chit.completedMonths ?? 0;
   const pendingMonths = Math.max(0, chit.totalMonths - completedMonths);
   const allMembers = Array.isArray(chit.members) ? chit.members : [];
-  const visibleMembers = filterMembersForActor(allMembers, options?.actor);
+  const visibleMembers = membersForActorResponse(allMembers, options?.actor);
   const agentId = chit.agentId ? chit.agentId.toString() : null;
   const ticketCount = sumTickets(allMembers);
   const ticketsRemaining = Math.max(0, chit.maxBidders - ticketCount);
+  const agentBlocked = options?.agentStatus === 'blocked';
+  const publicOnly = options?.actor?.role === USER_ROLES.BIDDER;
 
   const id = chit._id.toString();
   const base = {
@@ -421,17 +435,18 @@ function toChitDto(
     endDate: chit.endDate,
     completedMonths,
     pendingMonths,
-    bidderCount:
-      options?.actor?.role === USER_ROLES.BIDDER
-        ? visibleMembers.length
-        : allMembers.length,
+    // Unique enrolled members (matches agent "total bidders" headcount).
+    bidderCount: allMembers.length,
     ticketCount,
     ticketsRemaining,
     isTicketFull: ticketCount >= chit.maxBidders,
     status: chit.status,
     agentId,
     agentDisplayId: agentId ? formatAgentDisplayId(agentId) : null,
-    agentName: options?.agentName ?? null,
+    agentStatus: options?.agentStatus ?? null,
+    // Redact PII when the agent is blocked by super-admin.
+    agentName: agentBlocked ? null : (options?.agentName ?? null),
+    agentPhone: agentBlocked ? null : (options?.agentPhone ?? null),
     branchStoreId: chit.branchStoreId
       ? chit.branchStoreId.toString()
       : null,
@@ -453,6 +468,7 @@ function toChitDto(
         const bidderKey = memberBidderIdString(typed.bidderId);
         return toMemberDto(typed, {
           paidMonths: options.paidMonthsByBidder?.get(bidderKey) ?? 0,
+          publicOnly,
         });
       }),
     };
@@ -466,7 +482,8 @@ async function toEnrichedChitDto(
   options?: { includeMembers?: boolean; actor?: ChitActor }
 ) {
   const agentId = chit.agentId ? chit.agentId.toString() : null;
-  const agentNames = await resolveAgentNamesById([agentId]);
+  const agentInfo = await resolveAgentInfoById([agentId]);
+  const agent = agentId ? agentInfo.get(agentId) : undefined;
   let paidMonthsByBidder: Map<string, number> | undefined;
   if (options?.includeMembers) {
     const rawId = chit._id;
@@ -478,7 +495,9 @@ async function toEnrichedChitDto(
   }
   return toChitDto(chit, {
     ...options,
-    agentName: agentId ? agentNames.get(agentId) ?? null : null,
+    agentName: agent?.name ?? null,
+    agentPhone: agent?.phone ?? null,
+    agentStatus: agent?.status ?? null,
     paidMonthsByBidder,
   });
 }
@@ -546,17 +565,20 @@ export class ChitService {
       Chit.countDocuments(filter),
     ]);
 
-    const agentNames = await resolveAgentNamesById(
+    const agentInfo = await resolveAgentInfoById(
       items.map((doc) => (doc.agentId ? doc.agentId.toString() : null))
     );
 
     return {
       items: items.map((doc) => {
         const agentId = doc.agentId ? doc.agentId.toString() : null;
+        const agent = agentId ? agentInfo.get(agentId) : undefined;
         return toChitDto(doc as unknown as IChitDocument, {
           includeMembers: false,
           actor,
-          agentName: agentId ? agentNames.get(agentId) ?? null : null,
+          agentName: agent?.name ?? null,
+          agentPhone: agent?.phone ?? null,
+          agentStatus: agent?.status ?? null,
         });
       }),
       pagination: {
