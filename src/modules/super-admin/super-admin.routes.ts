@@ -51,6 +51,17 @@ import { revealSensitiveFieldSchema } from '../sensitive-data/sensitive-data.val
 import { transactionController } from '../transactions/transaction.controller';
 import { listTransactionsQuerySchema } from '../transactions/transaction.validation';
 import { reportsController } from '../reports/reports.controller';
+import { mediaController } from '../media/media.controller';
+import {
+  requireUploadedFile,
+  uploadSingleImage,
+} from '../media/media.middleware';
+import { uploadMediaBodySchema } from '../media/media.validation';
+import { brandingController } from '../branding/branding.controller';
+import {
+  brandingScopeParamsSchema,
+  upsertBrandingSchema,
+} from '../branding/branding.validation';
 
 const router = Router();
 
@@ -376,6 +387,30 @@ router.delete(
   authorizeIf(canCreateBranchStoreUser),
   validate(tutorialIdParamsSchema, 'params'),
   (req, res, next) => tutorialController.remove(req, res, next)
+);
+
+router.post(
+  '/media/upload',
+  authorizeIf(canCreateBranchStoreUser),
+  uploadSingleImage,
+  requireUploadedFile,
+  validate(uploadMediaBodySchema),
+  (req, res, next) => mediaController.upload(req, res, next)
+);
+
+router.get(
+  '/branding/:scope',
+  authorizeIf(canListPlatformUsers),
+  validate(brandingScopeParamsSchema, 'params'),
+  (req, res, next) => brandingController.getByScope(req, res, next)
+);
+
+router.put(
+  '/branding/:scope',
+  authorizeIf(canCreateBranchStoreUser),
+  validate(brandingScopeParamsSchema, 'params'),
+  validate(upsertBrandingSchema),
+  (req, res, next) => brandingController.upsert(req, res, next)
 );
 
 router.get(

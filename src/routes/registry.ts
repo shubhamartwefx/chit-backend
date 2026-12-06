@@ -9,6 +9,7 @@ import bidderRoutes from '../modules/bidder/bidder.routes';
 import chitRoutes from '../modules/chits/chit.routes';
 import reportsRoutes from '../modules/reports/reports.routes';
 import directoryRoutes from '../modules/directory/directory.routes';
+import brandingRoutes from '../modules/branding/branding.routes';
 
 export interface RouteMount {
   module: string;
@@ -74,6 +75,12 @@ export function createRouteRegistry(): RouteMount[] {
       segment: 'directory',
       path: buildApiPath('directory'),
       router: directoryRoutes,
+    },
+    {
+      module: 'branding',
+      segment: 'branding',
+      path: buildApiPath('branding'),
+      router: brandingRoutes,
     },
   ];
 }

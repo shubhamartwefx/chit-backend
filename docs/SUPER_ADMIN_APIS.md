@@ -13,7 +13,7 @@ Related docs:
 
 ## 1. Goals
 
-1. **Platform control** — super-admin manages users (branch / agent / bidder / staff), blocks accounts, and owns global content (subscription plans, tutorials).
+1. **Platform control** — super-admin manages users (branch / agent / bidder / staff), blocks accounts, and owns global content (subscription plans, tutorials, branding media).
 2. **Parity with agent portal** — over time, expose the same domain capabilities the agent portal already uses (bidders, chits, reports, PDFs, calendar, etc.) under `/super-admin/*`, with **platform-wide** scope instead of operator-scoped data.
 3. **Least privilege** — use existing tier markers (`*`, `platform:super_admin:manager`, `platform:super_admin:editor`); do not grant agent-style write to portals that should only read.
 
@@ -24,7 +24,19 @@ Related docs:
 | Block / unblock any bidder, agent, or branch user | Super-admin only |
 | Subscription plan create / update / delete | Super-admin only |
 | Tutorial create / update / delete | Super-admin only |
+| Branding logos / banners (S3 upload + config) | Super-admin only |
 | Agent / branch / bidder portals | View (and buy) subscriptions & tutorials; **no** content CRUD; **no** user blocking |
+
+### Branding & media (implemented)
+
+| Method | Path | Notes |
+|--------|------|-------|
+| POST | `/super-admin/media/upload` | Multipart `file` + `purpose`; uploads to S3; call only on Save |
+| GET | `/super-admin/branding/:scope` | `agent` \| `bidder-app` |
+| PUT | `/super-admin/branding/:scope` | Upsert JSON URLs / banners / splash |
+| GET | `/branding/:scope` | Public consumer read (no auth) |
+
+Modules: `src/modules/media/`, `src/modules/branding/`.
 
 ---
 

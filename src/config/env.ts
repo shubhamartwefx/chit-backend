@@ -89,6 +89,15 @@ const envSchema = z.object({
   SUBSCRIPTION_VALIDITY_DAYS: z.coerce.number().int().min(1).default(365),
   SUBSCRIPTION_GRACE_DAYS: z.coerce.number().int().min(0).default(30),
   SUBSCRIPTION_EXPIRING_SOON_DAYS: z.coerce.number().int().min(0).default(30),
+  /** S3 branding media uploads (logos / banners). */
+  AWS_REGION: z.string().default('ap-south-2'),
+  AWS_ACCESS_KEY_ID: z.string().optional().default(''),
+  AWS_SECRET_ACCESS_KEY: z.string().optional().default(''),
+  S3_BUCKET: z.string().default('chitfund-artwefx'),
+  /** Public base URL for objects (CloudFront or S3 website/virtual-host URL). */
+  S3_PUBLIC_BASE_URL: z
+    .string()
+    .default('https://chitfund-artwefx.s3.ap-south-2.amazonaws.com'),
 });
 
 const parsed = envSchema.safeParse(process.env);

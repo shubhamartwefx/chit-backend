@@ -558,5 +558,144 @@ export function buildExtraOpenApiPaths(bearer: { BearerAuth: never[] }[]) {
         responses: { '201': { description: 'Created' } },
       },
     },
+    '/super-admin/media/upload': {
+      post: {
+        tags: ['Super Admin', 'Media'],
+        summary: 'Upload branding image to S3',
+        description:
+          'Multipart upload. Call only from Save handlers — not on file select. Returns publicUrl to store in branding.',
+        security: bearer,
+        requestBody: {
+          required: true,
+          content: {
+            'multipart/form-data': {
+              schema: {
+                type: 'object',
+                required: ['file', 'purpose'],
+                properties: {
+                  file: { type: 'string', format: 'binary' },
+                  purpose: {
+                    type: 'string',
+                    enum: [
+                      'agent_logo',
+                      'bidder_app_logo',
+                      'agent_login_image',
+                      'bidder_app_splash',
+                      'bidder_app_onboarding',
+                      'agent_banner',
+                      'bidder_app_banner',
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '201': {
+            description: 'Uploaded — { key, publicUrl, purpose, contentType, byteSize }',
+          },
+        },
+      },
+    },
+    '/super-admin/branding/{scope}': {
+      get: {
+        tags: ['Super Admin', 'Branding'],
+        summary: 'Get branding config (admin)',
+        security: bearer,
+        parameters: [
+          {
+            name: 'scope',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', enum: ['agent', 'bidder-app'] },
+          },
+        ],
+        responses: { '200': { description: 'Branding document or empty defaults' } },
+      },
+      put: {
+        tags: ['Super Admin', 'Branding'],
+        summary: 'Upsert branding config',
+        description:
+          'JSON body with URLs (after media/upload). Replaces banners/onboarding/loginImages wholesale.',
+        security: bearer,
+        parameters: [
+          {
+            name: 'scope',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', enum: ['agent', 'bidder-app'] },
+          },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  appName: { type: 'string' },
+                  logoUrl: { type: 'string' },
+                  splash: {
+                    type: 'object',
+                    properties: {
+                      imageUrl: { type: 'string' },
+                      backgroundColor: { type: 'string' },
+                    },
+                  },
+                  loginImages: {
+                    type: 'array',
+                    items: { type: 'string' },
+                  },
+                  showLogoOnLogin: { type: 'boolean' },
+                  banners: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      properties: {
+                        imageUrl: { type: 'string' },
+                        title: { type: 'string' },
+                        linkUrl: { type: 'string' },
+                        active: { type: 'boolean' },
+                        sortOrder: { type: 'integer' },
+                      },
+                    },
+                  },
+                  onboarding: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      properties: {
+                        imageUrl: { type: 'string' },
+                        title: { type: 'string' },
+                        body: { type: 'string' },
+                        sortOrder: { type: 'integer' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: { '200': { description: 'Updated branding' } },
+      },
+    },
+    '/branding/{scope}': {
+      get: {
+        tags: ['Branding'],
+        summary: 'Public branding for agent / bidder-app',
+        description: 'No auth. Short Cache-Control for login/splash screens.',
+        parameters: [
+          {
+            name: 'scope',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', enum: ['agent', 'bidder-app'] },
+          },
+        ],
+        responses: { '200': { description: 'Branding document or empty defaults' } },
+      },
+    },
   };
 }
