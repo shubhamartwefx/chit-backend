@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from 'express';
-import { AppError } from '../common/errors';
+import { MulterError } from 'multer';
+import { AppError, badRequest } from '../common/errors';
 import { sendError, sendErrorWithKey } from '../common/response';
 import { API_MESSAGES, API_STATUS } from '../common/status';
 import { env } from '../config/env';
@@ -12,6 +13,21 @@ export function errorHandler(
 ): void {
   if (err instanceof AppError) {
     sendError(res, err.message, err.statusCode, err.code, err.details);
+    return;
+  }
+
+  if (err instanceof MulterError) {
+    const mapped =
+      err.code === 'LIMIT_FILE_SIZE'
+        ? badRequest('File too large')
+        : badRequest(err.message || 'Upload failed');
+    sendError(
+      res,
+      mapped.message,
+      mapped.statusCode,
+      mapped.code,
+      mapped.details
+    );
     return;
   }
 
