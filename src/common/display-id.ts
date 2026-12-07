@@ -4,8 +4,9 @@ export type DisplayIdPrefix = 'CHIT' | 'BD' | 'AGN' | 'BR' | 'SA';
 
 /**
  * Uniform public display codes.
- * Format: `{PREFIX}-{XXXX} {XXXX}` from the last 8 hex/digit chars of the source id.
+ * Format: `{PREFIX}-{XXXX}-{XXXX}` from the last 8 hex/digit chars of the source id.
  * Full Mongo ids / chitCodes remain the system identity for APIs and storage.
+ * Parsers still accept the legacy spaced form `{PREFIX}-{XXXX} {XXXX}`.
  */
 export function formatDisplayId(
   raw: string | null | undefined,
@@ -16,7 +17,7 @@ export function formatDisplayId(
     .slice(-8)
     .toUpperCase()
     .padStart(8, '0');
-  return `${prefix}-${body.slice(0, 4)} ${body.slice(4)}`;
+  return `${prefix}-${body.slice(0, 4)}-${body.slice(4)}`;
 }
 
 /** Prefer unique chitCode digits; fall back to Mongo id. */
@@ -69,7 +70,7 @@ export function formatUserDisplayId(
 
 /**
  * Extract the 8-char suffix from a display id for Mongo `_id` suffix matching.
- * Accepts `BD-XXXX XXXX`, `BD-XXXX-XXXX`, `AGN-…`, `AG-…`, bare `XXXX XXXX`.
+ * Accepts `BD-XXXX-XXXX`, `BD-XXXX XXXX`, `AGN-…`, `AG-…`, bare `XXXX-XXXX` / `XXXX XXXX`.
  */
 export function parseDisplayIdSuffix(raw: string): string | null {
   const q = raw.trim();

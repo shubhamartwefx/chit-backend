@@ -938,7 +938,9 @@ Base path: \`${API_BASE_PATH}\`
       '/bidder/chits/{id}/join': {
         post: {
           tags: ['Bidder'],
-          summary: 'Self-join an active chit',
+          summary: 'Self-join an active chit (disabled)',
+          description:
+            'Disabled: bidders cannot self-join. An agent must enroll the bidder. Always returns 403.',
           security: bearer,
           parameters: [
             { name: 'id', in: 'path', required: true, schema: objectId },
@@ -959,7 +961,12 @@ Base path: \`${API_BASE_PATH}\`
               },
             },
           },
-          responses: { '200': { description: 'Joined' } },
+          responses: {
+            '403': {
+              description:
+                'Bidders cannot self-join; an agent must add you to a chit',
+            },
+          },
         },
       },
       '/bidder/chits/{id}/report-agent': {

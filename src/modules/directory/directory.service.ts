@@ -8,6 +8,7 @@ import {
 import { accessDenied, badRequest } from '../../common/errors';
 import { JwtPayload } from '../../types/express';
 import { USER_ROLES, UserRole } from '../../config/roles';
+import { bidderSubscriptionService } from '../agent-subscriptions';
 import { Chit, CHIT_STATUS } from '../chits/chit.model';
 import { operatorBidderService } from '../operator-bidders/operator-bidder.service';
 import { User } from '../users/user.model';
@@ -32,7 +33,7 @@ const DISPLAY_ID_PREFIX_ROLE: Record<string, DirectoryRole> = {
 };
 
 export const DIRECTORY_QUERY_HINT =
-  'Enter a 10-digit phone number or an ID like BD-1A2B 3C4D';
+  'Enter a 10-digit phone number or an ID like BD-1A2B-3C4D';
 
 type Lookup =
   | { kind: 'objectId'; id: Types.ObjectId }
@@ -41,7 +42,7 @@ type Lookup =
 
 /**
  * Only exact identifiers are accepted so the directory can't be used to
- * browse users platform-wide. Display ids are `{PREFIX}-{XXXX} {XXXX}` from
+ * browse users platform-wide. Display ids are `{PREFIX}-{XXXX}-{XXXX}` from
  * the last 8 hex characters of the Mongo id.
  */
 function parseLookup(rawQuery: string): Lookup {
@@ -124,6 +125,14 @@ export class DirectoryService {
     const allowed = this.allowedRoles(actor.role);
     if (allowed.length === 0) {
       throw accessDenied('Directory search is not available for this role');
+    }
+    if (actor.role === USER_ROLES.BIDDER) {
+      const current = await bidderSubscriptionService.getCurrent(actor.sub);
+      if (!current.hasActivePlan) {
+        throw accessDenied(
+          'An active subscription is required to search or view agent details'
+        );
+      }
     }
     if (query.role && !allowed.includes(query.role)) {
       throw accessDenied(`You cannot search ${query.role}s`);
