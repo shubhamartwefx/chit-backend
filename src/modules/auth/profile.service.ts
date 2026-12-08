@@ -110,6 +110,7 @@ export class ProfileService {
       .select(
         [
           'name',
+          'companyName',
           'phone',
           'phone2',
           'countryCode',
@@ -142,6 +143,7 @@ export class ProfileService {
       id,
       displayId: formatUserDisplayId(id, user.role),
       name: user.name,
+      companyName: user.companyName ?? null,
       phone: user.phone,
       phone2: user.phone2 ?? null,
       countryCode: user.countryCode,
@@ -185,6 +187,11 @@ export class ProfileService {
         }
         user.phone2 = phone2;
       }
+    }
+
+    if (input.companyName !== undefined) {
+      const raw = (input.companyName ?? '').trim();
+      user.companyName = raw.length > 0 ? raw : null;
     }
 
     if (input.currentAddress !== undefined) {

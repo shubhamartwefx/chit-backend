@@ -77,6 +77,8 @@ export const DEFAULT_USER_PREFERENCES: IUserPreferences = {
 
 export interface IUser {
   name: string;
+  /** Optional business / firm name (mainly agents). */
+  companyName?: string | null;
   countryCode: string;
   phone: string;
   phone2?: string | null;
@@ -171,6 +173,7 @@ const userPreferencesSchema = new Schema<IUserPreferences>(
 const userSchema = new Schema<IUserDocument>(
   {
     name: { type: String, required: true, trim: true },
+    companyName: { type: String, default: null, trim: true, maxlength: 120 },
     countryCode: { type: String, required: true, default: '+91' },
     phone: { type: String, required: true, trim: true, index: true },
     phone2: { type: String, default: null, trim: true },

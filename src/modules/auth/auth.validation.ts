@@ -130,6 +130,7 @@ export const updateProfileSchema = z
       .max(15)
       .regex(/^$|^\d+$/, 'Phone must contain digits only')
       .optional(),
+    companyName: z.string().trim().max(120).nullable().optional(),
     currentAddress: addressObjectSchema.nullable().optional(),
     nomineeUserIds: z
       .array(z.string().regex(/^[a-f\d]{24}$/i, 'Invalid user id'))
@@ -139,11 +140,12 @@ export const updateProfileSchema = z
   .refine(
     (val) =>
       val.phone2 !== undefined ||
+      val.companyName !== undefined ||
       val.currentAddress !== undefined ||
       val.nomineeUserIds !== undefined,
     {
       message:
-        'Provide at least one of phone2, currentAddress, or nomineeUserIds',
+        'Provide at least one of phone2, companyName, currentAddress, or nomineeUserIds',
     }
   );
 

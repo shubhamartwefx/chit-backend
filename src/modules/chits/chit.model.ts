@@ -52,6 +52,10 @@ export interface IChit {
   govtBettingUnits: number;
   startDate: Date;
   endDate: Date;
+  /** Day of month for recurring collection (1–28). */
+  collectionDayOfMonth?: number | null;
+  /** Local wall-clock time `HH:mm` (24h) for monthly collection. */
+  collectionTime?: string | null;
   completedMonths: number;
   status: ChitStatus;
   agentId?: Types.ObjectId | null;
@@ -114,6 +118,18 @@ const chitSchema = new Schema<IChitDocument>(
     govtBettingUnits: { type: Number, required: true, min: 0 },
     startDate: { type: Date, required: true },
     endDate: { type: Date, required: true },
+    collectionDayOfMonth: {
+      type: Number,
+      default: null,
+      min: 1,
+      max: 28,
+    },
+    collectionTime: {
+      type: String,
+      default: null,
+      trim: true,
+      maxlength: 5,
+    },
     completedMonths: { type: Number, required: true, min: 0, default: 0 },
     status: {
       type: String,

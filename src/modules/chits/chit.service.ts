@@ -267,7 +267,9 @@ function toMemberDto(
 ) {
   const publicOnly = extras?.publicOnly === true;
   const reports = Array.isArray(member.reports) ? member.reports : [];
-  const latest = !publicOnly && reports.length > 0 ? reports[reports.length - 1] : null;
+  // Bidders may see report counts, but not report detail payloads.
+  const latest =
+    !publicOnly && reports.length > 0 ? reports[reports.length - 1] : null;
   const latestReport = latest
     ? {
         reason: latest.reason,
@@ -275,7 +277,7 @@ function toMemberDto(
         createdAt: latest.createdAt,
       }
     : null;
-  const reportCount = publicOnly ? 0 : reports.length;
+  const reportCount = reports.length;
 
   const bidder = member.bidderId;
   if (bidder && typeof bidder === 'object' && '_id' in bidder) {
@@ -330,6 +332,7 @@ function membersForActorResponse(
 type AgentPublicInfo = {
   name: string | null;
   phone: string | null;
+  companyName: string | null;
   status: string;
 };
 
@@ -346,7 +349,7 @@ async function resolveAgentInfoById(
   const users = await User.find({
     _id: { $in: unique.map((id) => new Types.ObjectId(id)) },
   })
-    .select('name phone status')
+    .select('name phone companyName status')
     .lean();
 
   const map = new Map<string, AgentPublicInfo>();
@@ -354,6 +357,7 @@ async function resolveAgentInfoById(
     map.set(u._id.toString(), {
       name: u.name ?? null,
       phone: u.phone ?? null,
+      companyName: u.companyName ?? null,
       status: u.status ?? 'active',
     });
   }
@@ -404,6 +408,7 @@ function toChitDto(
     actor?: ChitActor;
     agentName?: string | null;
     agentPhone?: string | null;
+    agentCompanyName?: string | null;
     agentStatus?: string | null;
     paidMonthsByBidder?: Map<string, number>;
   }
@@ -432,6 +437,8 @@ function toChitDto(
     govtBettingUnits: chit.govtBettingUnits,
     startDate: chit.startDate,
     endDate: chit.endDate,
+    collectionDayOfMonth: chit.collectionDayOfMonth ?? null,
+    collectionTime: chit.collectionTime ?? null,
     completedMonths,
     pendingMonths,
     // Unique enrolled members (matches agent "total bidders" headcount).
@@ -446,6 +453,9 @@ function toChitDto(
     // Redact PII when the agent is blocked by super-admin.
     agentName: agentBlocked ? null : (options?.agentName ?? null),
     agentPhone: agentBlocked ? null : (options?.agentPhone ?? null),
+    agentCompanyName: agentBlocked
+      ? null
+      : (options?.agentCompanyName ?? null),
     branchStoreId: chit.branchStoreId
       ? chit.branchStoreId.toString()
       : null,
@@ -496,6 +506,7 @@ async function toEnrichedChitDto(
     ...options,
     agentName: agent?.name ?? null,
     agentPhone: agent?.phone ?? null,
+    agentCompanyName: agent?.companyName ?? null,
     agentStatus: agent?.status ?? null,
     paidMonthsByBidder,
   });
@@ -685,6 +696,8 @@ export class ChitService {
       govtBettingUnits: input.govtBettingUnits,
       startDate,
       endDate,
+      collectionDayOfMonth: input.collectionDayOfMonth ?? null,
+      collectionTime: input.collectionTime ?? null,
       completedMonths,
       status,
       agentId,
@@ -734,6 +747,13 @@ export class ChitService {
 
     if (input.startDate !== undefined) {
       chit.startDate = input.startDate;
+    }
+
+    if (input.collectionDayOfMonth !== undefined) {
+      chit.collectionDayOfMonth = input.collectionDayOfMonth;
+    }
+    if (input.collectionTime !== undefined) {
+      chit.collectionTime = input.collectionTime;
     }
 
     if (input.completedMonths !== undefined) {
