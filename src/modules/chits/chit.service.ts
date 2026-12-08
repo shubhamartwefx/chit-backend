@@ -7,7 +7,6 @@ import {
 import {
   accessDenied,
   badRequest,
-  conflict,
   notFound,
 } from '../../common/errors';
 import { USER_ROLES, USER_STATUS } from '../../config/constants';
@@ -1110,59 +1109,16 @@ export class ChitService {
   }
 
   /**
-   * Bidder self-join: add self as member on an active chit with spare capacity.
-   * Chit must be visible as open (active, not deleted) — not scoped to membership yet.
+   * Bidder self-join is disabled — agents must enroll bidders.
+   * Route kept so clients receive a clear 403 instead of 404.
    */
   async joinAsBidder(
-    actor: JwtPayload,
-    chitId: string,
-    input: { numberOfTickets?: number }
+    _actor: JwtPayload,
+    _chitId: string,
+    _input: { numberOfTickets?: number }
   ) {
-    if (actor.role !== USER_ROLES.BIDDER) {
-      throw badRequest('Only bidders can self-join a chit');
-    }
-
-    const chit = await Chit.findOne({
-      _id: new Types.ObjectId(chitId),
-      status: CHIT_STATUS.ACTIVE,
-    });
-    if (!chit) {
-      throw notFound('Chit not found or not open for joining');
-    }
-
-    const exists = chit.members.some(
-      (m) => m.bidderId.toString() === actor.sub
-    );
-    if (exists) {
-      throw conflict('You are already a member of this chit');
-    }
-
-    if (chit.members.length >= chit.maxBidders) {
-      throw badRequest('This chit is full');
-    }
-
-    const tickets = input.numberOfTickets ?? 1;
-    assertTicketCapacity(sumTickets(chit.members), tickets, chit.maxBidders);
-
-    const built = await validateAndBuildMembers(
-      [
-        {
-          bidderId: actor.sub,
-          numberOfTickets: tickets,
-        },
-      ],
-      chit.maxBidders
-    );
-    chit.members.push(built[0]);
-    await chit.save();
-
-    const populated = await Chit.findById(chit._id)
-      .populate('members.bidderId', 'name phone')
-      .lean();
-
-    return toEnrichedChitDto(
-      (populated ?? chit) as unknown as IChitDocument,
-      { includeMembers: true, actor }
+    throw accessDenied(
+      'Bidders cannot self-join; an agent must add you to a chit'
     );
   }
 }

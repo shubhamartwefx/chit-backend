@@ -394,7 +394,7 @@ export class OperatorBidderService {
     const qDigits = qRaw.replace(/\D/g, '');
     const isObjectId = /^[a-fA-F0-9]{24}$/.test(qRaw);
     const isExactPhone = qDigits.length === 10 && isValidIndianPhone(qDigits);
-    // Display id shown in the UI: "BD-XXXX XXXX" = last 8 hex chars of _id.
+    // Display id shown in the UI: "BD-XXXX-XXXX" = last 8 hex chars of _id.
     const looksLikeDisplayId = /^BD|[- ]|[a-f]/i.test(qRaw);
     const displayIdSuffix =
       looksLikeDisplayId ? parseDisplayIdSuffix(qRaw) : null;
