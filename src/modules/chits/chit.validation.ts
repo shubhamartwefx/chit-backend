@@ -32,6 +32,11 @@ export const createChitSchema = z
     totalMonths: z.coerce.number().int().min(1).max(240),
     govtBettingUnits: z.coerce.number().int().min(0).max(100),
     startDate: z.coerce.date(),
+    collectionDayOfMonth: z.coerce.number().int().min(1).max(28).optional(),
+    collectionTime: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'collectionTime must be HH:mm (24h)')
+      .optional(),
     /** Super-admin: assign to an agent operator (XOR with branchStoreId). */
     agentId: objectIdSchema.optional(),
     /** Super-admin: assign to a branch operator (XOR with agentId). */
@@ -137,6 +142,18 @@ export const updateChitSchema = z
     totalMonths: z.coerce.number().int().min(1).max(240).optional(),
     govtBettingUnits: z.coerce.number().int().min(0).max(100).optional(),
     startDate: z.coerce.date().optional(),
+    collectionDayOfMonth: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(28)
+      .nullable()
+      .optional(),
+    collectionTime: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'collectionTime must be HH:mm (24h)')
+      .nullable()
+      .optional(),
     members: z.array(memberInputSchema).max(500).optional(),
     completedMonths: z.coerce.number().int().min(0).optional(),
     status: z
