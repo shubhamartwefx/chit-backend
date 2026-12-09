@@ -188,7 +188,7 @@ export const API_MESSAGES = {
   SUBSCRIPTION_ALREADY_SUBSCRIBED: 'This plan is already subscribed',
   SUBSCRIPTION_DOWNGRADE_BLOCKED:
     'Downgrade is not available while your current plan is active',
-  SUBSCRIPTION_REQUIRED: 'Buy a subscription plan to create chits',
+  SUBSCRIPTION_REQUIRED: 'Please subscribe to a plan to create a chit.',
   SUBSCRIPTION_LIMIT_REACHED: 'Please upgrade your plan to create chits',
   ROUTE_NOT_FOUND: 'Route not found',
 } as const;

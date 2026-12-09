@@ -244,6 +244,20 @@ export class TokenService {
     );
     return result.modifiedCount;
   }
+
+  /** True when the access JWT sid still maps to a non-revoked, non-expired refresh session. */
+  async isSidActive(sid: string, userId: string): Promise<boolean> {
+    if (!sid || !userId) return false;
+    const session = await RefreshSession.findOne({
+      sid,
+      userId: new Types.ObjectId(userId),
+      revokedAt: null,
+      expiresAt: { $gt: new Date() },
+    })
+      .select('_id')
+      .lean();
+    return Boolean(session);
+  }
 }
 
 export const tokenService = new TokenService();

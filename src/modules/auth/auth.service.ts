@@ -66,12 +66,13 @@ export class AuthService {
     let user;
     let aadhaarFingerprint: string;
 
+    const unregisteredMessage =
+      'This email ID or phone number is not registered or valid. Please Register First';
+
     if (allowPhoneOnly) {
       user = await User.findOne({ phone, role }).select(selectFields);
       if (!user?.aadhaarFingerprint) {
-        throw accessDenied(
-          'Invalid credentials for this login portal, or account does not exist for this role'
-        );
+        throw accessDenied(unregisteredMessage);
       }
       aadhaarFingerprint = user.aadhaarFingerprint;
     } else {
@@ -87,9 +88,7 @@ export class AuthService {
     }
 
     if (!user) {
-      throw accessDenied(
-        'Invalid credentials for this login portal, or account does not exist for this role'
-      );
+      throw accessDenied(unregisteredMessage);
     }
 
     assertAccountCanAuthenticate(user);
@@ -138,7 +137,8 @@ export class AuthService {
     );
 
     const preferOtp =
-      Boolean(input.preferOtp) && role === USER_ROLES.SUPER_ADMIN;
+      Boolean(input.preferOtp) &&
+      (role === USER_ROLES.SUPER_ADMIN || role === USER_ROLES.AGENT);
 
     if (usesTotpLogin(user) && !preferOtp) {
       return {
@@ -184,7 +184,8 @@ export class AuthService {
     );
 
     const preferOtp =
-      Boolean(input.preferOtp) && role === USER_ROLES.SUPER_ADMIN;
+      Boolean(input.preferOtp) &&
+      (role === USER_ROLES.SUPER_ADMIN || role === USER_ROLES.AGENT);
 
     if (usesTotpLogin(user) && !preferOtp) {
       throw badRequest(
@@ -197,13 +198,8 @@ export class AuthService {
     user.lastLoginAt = new Date();
     await user.save();
 
-    // Super Admin + Bidder: one active login family — revoke other devices.
-    if (
-      user.role === USER_ROLES.SUPER_ADMIN ||
-      user.role === USER_ROLES.BIDDER
-    ) {
-      await tokenService.revokeAllSessionsForUser(user._id.toString());
-    }
+    // One active session per user globally — revoke all prior sessions.
+    await tokenService.revokeAllSessionsForUser(user._id.toString());
 
     const tokens = await tokenService.issueTokenPair(user, meta);
 
@@ -249,12 +245,8 @@ export class AuthService {
     user.lastLoginAt = new Date();
     await user.save();
 
-    if (
-      user.role === USER_ROLES.SUPER_ADMIN ||
-      user.role === USER_ROLES.BIDDER
-    ) {
-      await tokenService.revokeAllSessionsForUser(user._id.toString());
-    }
+    // One active session per user globally — revoke all prior sessions.
+    await tokenService.revokeAllSessionsForUser(user._id.toString());
 
     const tokens = await tokenService.issueTokenPair(user, meta);
 

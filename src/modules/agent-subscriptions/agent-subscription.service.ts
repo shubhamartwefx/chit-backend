@@ -531,6 +531,25 @@ export class AgentSubscriptionService {
     };
   }
 
+  /** Blocks actions that only need an active plan (e.g. promotion PDFs). */
+  async assertHasActivePlan(agentId: string): Promise<void> {
+    const { audience, tracksChitQuota } = this.config;
+    const active = await findActive(agentId, audience);
+    if (active) return;
+
+    const upgradeOptions = buildUpgradeOptions(
+      await loadPlans(audience),
+      null,
+      tracksChitQuota
+    );
+    throw badRequest(API_MESSAGES.SUBSCRIPTION_REQUIRED, {
+      reason: SUBSCRIPTION_BLOCK_REASONS.REQUIRED,
+      totalChits: 0,
+      usedChits: 0,
+      upgradeOptions,
+    });
+  }
+
   /** Blocks chit creation when the agent has no active plan or is at its limit. */
   async assertCanCreateChit(agentId: string): Promise<void> {
     const { audience, tracksChitQuota } = this.config;

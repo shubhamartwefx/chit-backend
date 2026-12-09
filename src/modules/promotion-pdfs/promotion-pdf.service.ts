@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 import { badRequest, conflict, notFound } from '../../common/errors';
+import { agentSubscriptionService } from '../agent-subscriptions';
 import {
   MAX_PROMOTION_PDFS_PER_AGENT,
   PROMOTION_PDF_STATUS,
@@ -118,6 +119,8 @@ export class PromotionPdfService {
   }
 
   async create(agentId: string, input: CreatePromotionPdfInput) {
+    await agentSubscriptionService.assertHasActivePlan(agentId);
+
     const agentOid = new Types.ObjectId(agentId);
     const activeCount = await PromotionPdf.countDocuments({
       agentId: agentOid,

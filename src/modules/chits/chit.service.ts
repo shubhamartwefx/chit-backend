@@ -815,6 +815,10 @@ export class ChitService {
     chitId: string,
     input: { bidderId: string; numberOfTickets: number }
   ) {
+    if (actor.role === USER_ROLES.AGENT) {
+      await agentSubscriptionService.assertHasActivePlan(actor.sub);
+    }
+
     const chit = await Chit.findOne(buildScopedChitByIdFilter(actor, chitId));
     if (!chit) {
       throw notFound('Chit not found');
@@ -1011,6 +1015,10 @@ export class ChitService {
     bidderId: string,
     input: { reason: BidderReportReason; note?: string }
   ) {
+    if (actor.role === USER_ROLES.AGENT) {
+      await agentSubscriptionService.assertHasActivePlan(actor.sub);
+    }
+
     const chit = await Chit.findOne(buildScopedChitByIdFilter(actor, chitId));
     if (!chit) {
       throw notFound('Chit not found');

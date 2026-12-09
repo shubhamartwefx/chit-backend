@@ -15,6 +15,7 @@ import {
   hasAnyPermission,
 } from '../config/rbac';
 import { env } from '../config/env';
+import { tokenService } from '../modules/auth/token.service';
 import { JwtPayload } from '../types/express';
 import { getAccountStatus } from '../modules/users/account-status-cache';
 
@@ -36,6 +37,14 @@ export async function authenticate(
 
     if (!account) {
       next(unauthorized('Invalid or expired token'));
+      return;
+    }
+
+    if (
+      !decoded.sid ||
+      !(await tokenService.isSidActive(decoded.sid, decoded.sub))
+    ) {
+      next(unauthorized('Session expired. Please log in again.'));
       return;
     }
 
