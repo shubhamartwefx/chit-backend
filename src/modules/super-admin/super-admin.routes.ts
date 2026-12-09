@@ -6,6 +6,7 @@ import {
   authenticate,
   authorize,
   authorizeIf,
+  authorizePermission,
 } from '../../middlewares/auth';
 import { validate } from '../../middlewares/validate';
 import {
@@ -62,6 +63,13 @@ import {
   brandingScopeParamsSchema,
   upsertBrandingSchema,
 } from '../branding/branding.validation';
+import { notificationController } from '../notifications/notification.controller';
+import {
+  createNotificationSchema,
+  listCampaignsQuerySchema,
+  notificationIdParamsSchema,
+  updateNotificationSchema,
+} from '../notifications/notification.validation';
 
 const router = Router();
 
@@ -396,6 +404,43 @@ router.post(
   requireUploadedFile,
   validate(uploadMediaBodySchema),
   (req, res, next) => mediaController.upload(req, res, next)
+);
+
+router.get(
+  '/notifications',
+  authorizePermission(PERMISSIONS.NOTIFICATIONS.READ),
+  validate(listCampaignsQuerySchema, 'query'),
+  (req, res, next) => notificationController.listCampaigns(req, res, next)
+);
+
+router.post(
+  '/notifications',
+  authorizePermission(PERMISSIONS.NOTIFICATIONS.WRITE),
+  validate(createNotificationSchema),
+  (req, res, next) => notificationController.createCampaign(req, res, next)
+);
+
+router.post(
+  '/notifications/upload-image',
+  authorizePermission(PERMISSIONS.NOTIFICATIONS.WRITE),
+  uploadSingleImage,
+  requireUploadedFile,
+  (req, res, next) => notificationController.uploadImage(req, res, next)
+);
+
+router.patch(
+  '/notifications/:id',
+  authorizePermission(PERMISSIONS.NOTIFICATIONS.WRITE),
+  validate(notificationIdParamsSchema, 'params'),
+  validate(updateNotificationSchema),
+  (req, res, next) => notificationController.updateCampaign(req, res, next)
+);
+
+router.delete(
+  '/notifications/:id',
+  authorizePermission(PERMISSIONS.NOTIFICATIONS.WRITE),
+  validate(notificationIdParamsSchema, 'params'),
+  (req, res, next) => notificationController.deleteCampaign(req, res, next)
 );
 
 router.get(

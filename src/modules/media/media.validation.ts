@@ -8,6 +8,7 @@ export const MEDIA_PURPOSES = {
   BIDDER_APP_ONBOARDING: 'bidder_app_onboarding',
   AGENT_BANNER: 'agent_banner',
   BIDDER_APP_BANNER: 'bidder_app_banner',
+  NOTIFICATION: 'notification',
 } as const;
 
 export type MediaPurpose =
@@ -49,6 +50,7 @@ export const PURPOSE_PREFIX: Record<MediaPurpose, string> = {
   [MEDIA_PURPOSES.BIDDER_APP_ONBOARDING]: 'logos/bidder-app/onboarding/',
   [MEDIA_PURPOSES.AGENT_BANNER]: 'banner-images/agent/',
   [MEDIA_PURPOSES.BIDDER_APP_BANNER]: 'banner-images/bidder-app/',
+  [MEDIA_PURPOSES.NOTIFICATION]: 'notifications/',
 };
 
 export const MIME_TO_EXT: Record<AllowedImageMimeType, string> = {

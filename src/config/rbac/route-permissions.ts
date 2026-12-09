@@ -274,6 +274,17 @@ export const ROUTE_PERMISSIONS = {
     PERMISSIONS.PLATFORM.SUPER_ADMIN_MANAGER,
     PERMISSIONS.PLATFORM.ALL,
   ],
+  'GET /super-admin/notifications': [PERMISSIONS.NOTIFICATIONS.READ],
+  'POST /super-admin/notifications': [PERMISSIONS.NOTIFICATIONS.WRITE],
+  'POST /super-admin/notifications/upload-image': [
+    PERMISSIONS.NOTIFICATIONS.WRITE,
+  ],
+  'PATCH /super-admin/notifications/:id': [PERMISSIONS.NOTIFICATIONS.WRITE],
+  'DELETE /super-admin/notifications/:id': [PERMISSIONS.NOTIFICATIONS.WRITE],
+  'GET /notifications': [],
+  'GET /notifications/unread-count': [],
+  'PATCH /notifications/:id/read': [],
+  'POST /notifications/clear': [],
 } as const;
 
 export type RoutePermissionKey = keyof typeof ROUTE_PERMISSIONS;
