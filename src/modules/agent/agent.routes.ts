@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { NextFunction, Request, Response, Router } from 'express';
 import { PERMISSIONS, USER_ROLES } from '../../config/roles';
 import {
   authenticate,
@@ -25,7 +25,10 @@ import {
 } from '../promotion-pdfs/promotion-pdf.validation';
 import { subscriptionPlanController } from '../subscription-plans/subscription-plan.controller';
 import { listSubscriptionPlansQuerySchema } from '../subscription-plans/subscription-plan.validation';
-import { agentSubscriptionController } from '../agent-subscriptions/agent-subscription.controller';
+import {
+  agentSubscriptionController,
+  agentSubscriptionService,
+} from '../agent-subscriptions';
 import {
   confirmAgentSubscriptionSchema,
   createAgentSubscriptionOrderSchema,
@@ -47,6 +50,19 @@ import {
   listCalendarEventsQuerySchema,
   updateCalendarEventSchema,
 } from '../calendar-events/calendar-event.validation';
+
+async function requireAgentActivePlan(
+  req: Request,
+  _res: Response,
+  next: NextFunction
+) {
+  try {
+    await agentSubscriptionService.assertHasActivePlan(req.user!.sub);
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
 
 const router = Router();
 
@@ -190,6 +206,7 @@ router.delete(
 router.get(
   '/tutorials',
   authorizePermission(PERMISSIONS.CHITS.READ),
+  requireAgentActivePlan,
   validate(listTutorialsQuerySchema, 'query'),
   (req, res, next) => tutorialController.list(req, res, next)
 );
@@ -197,6 +214,7 @@ router.get(
 router.get(
   '/tutorials/:id',
   authorizePermission(PERMISSIONS.CHITS.READ),
+  requireAgentActivePlan,
   validate(tutorialIdParamsSchema, 'params'),
   (req, res, next) => tutorialController.getById(req, res, next)
 );

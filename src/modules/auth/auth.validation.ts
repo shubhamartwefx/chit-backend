@@ -27,7 +27,7 @@ const optionalAadhaar = z.preprocess(
  * Login credentials.
  * Agent / bidder / super-admin may omit aadhaarNumber (phone + OTP only).
  * Other roles must provide aadhaarNumber (enforced in service).
- * preferOtp: super-admin only — request/verify SMS OTP even when TOTP is enabled.
+ * preferOtp: agent + super-admin — request/verify SMS OTP even when TOTP is enabled (recovery).
  */
 export const requestOtpSchema = z.object({
   ...phoneFields,

@@ -247,6 +247,7 @@ export class InvoiceService {
     const user = await User.findById(userId);
     if (!user) throw notFound('User not found');
 
+    // Backfill signup/Aadhaar verification invoice when missing, then list all invoices.
     await this.ensureSignupInvoice(user);
 
     const filter: Record<string, unknown> = { userId: user._id };
@@ -265,7 +266,9 @@ export class InvoiceService {
       User.findById(userId),
       Invoice.findOne({ _id: invoiceId, userId }),
     ]);
+    if (!user) throw notFound('User not found');
     if (!doc) throw notFound('Invoice not found');
+
     return toInvoiceDto(doc, user);
   }
 }

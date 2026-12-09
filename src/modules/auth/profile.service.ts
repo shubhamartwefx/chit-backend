@@ -208,6 +208,9 @@ export class ProfileService {
 
     if (input.nomineeUserIds !== undefined) {
       const uniqueIds = [...new Set(input.nomineeUserIds)];
+      if (uniqueIds.length === 0) {
+        throw badRequest('At least one nominee is required');
+      }
       if (uniqueIds.length > 2) {
         throw badRequest('You can link at most 2 nominees');
       }
@@ -215,28 +218,24 @@ export class ProfileService {
         throw badRequest('You cannot set yourself as a nominee');
       }
 
-      if (uniqueIds.length === 0) {
-        user.nominees = [];
-      } else {
-        const nominees = await User.find({
-          _id: { $in: uniqueIds },
-          status: USER_STATUS.ACTIVE,
-        }).select('_id');
+      const nominees = await User.find({
+        _id: { $in: uniqueIds },
+        status: USER_STATUS.ACTIVE,
+      }).select('_id');
 
-        if (nominees.length !== uniqueIds.length) {
-          throw badRequest(
-            'One or more nominees were not found or are inactive'
-          );
-        }
-
-        await this.assertEnrolledNomineeIds(uniqueIds);
-
-        const now = new Date();
-        user.nominees = uniqueIds.map((id) => ({
-          userId: nominees.find((n) => n._id.toString() === id)!._id,
-          linkedAt: now,
-        }));
+      if (nominees.length !== uniqueIds.length) {
+        throw badRequest(
+          'One or more nominees were not found or are inactive'
+        );
       }
+
+      await this.assertEnrolledNomineeIds(uniqueIds);
+
+      const now = new Date();
+      user.nominees = uniqueIds.map((id) => ({
+        userId: nominees.find((n) => n._id.toString() === id)!._id,
+        linkedAt: now,
+      }));
     }
 
     await user.save();
