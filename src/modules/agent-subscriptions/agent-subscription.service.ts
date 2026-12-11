@@ -5,6 +5,10 @@ import { API_MESSAGES } from '../../common/status';
 import { env } from '../../config/env';
 import { USER_ROLES, UserRole } from '../../config/roles';
 import { CHIT_STATUS, Chit } from '../chits/chit.model';
+import {
+  listLockedChitGroups,
+  restoreLockedChits,
+} from '../chits/chit-plan-lock';
 import { Invoice } from '../invoices/invoice.model';
 import { invoiceService, toInvoiceDto } from '../invoices/invoice.service';
 import { PAYMENT_ORDER_STATUS } from '../signup-payment/signup-payment.model';
@@ -45,18 +49,26 @@ export type SubscriptionAudienceConfig = {
   role: UserRole;
   /** Agent plans cap active chits; bidder memberships carry no quota. */
   tracksChitQuota: boolean;
+  /**
+   * Every purchase is an independent subscription (full price, own dates and
+   * quota, several active at once). When false, the legacy upgrade-with-credit
+   * flow applies.
+   */
+  allowMultiple: boolean;
 };
 
 const AGENT_SUBSCRIPTION_CONFIG: SubscriptionAudienceConfig = {
   audience: SUBSCRIPTION_PLAN_AUDIENCES.AGENT,
   role: USER_ROLES.AGENT,
   tracksChitQuota: true,
+  allowMultiple: true,
 };
 
 const BIDDER_SUBSCRIPTION_CONFIG: SubscriptionAudienceConfig = {
   audience: SUBSCRIPTION_PLAN_AUDIENCES.BIDDER,
   role: USER_ROLES.BIDDER,
   tracksChitQuota: false,
+  allowMultiple: false,
 };
 
 export type UpgradeOption = {
@@ -203,8 +215,23 @@ function isUpgradeTarget(
 function buildUpgradeOptions(
   plans: ISubscriptionPlanDocument[],
   active: IAgentSubscriptionDocument | null,
-  tracksChitQuota: boolean
+  tracksChitQuota: boolean,
+  allowMultiple = false
 ): UpgradeOption[] {
+  // Independent plans: every plan is purchasable at its full price.
+  if (allowMultiple) {
+    return plans
+      .filter((p) => !tracksChitQuota || resolvePlanTotalChits(p) > 0)
+      .map((p) => ({
+        planId: p._id.toString(),
+        planTitle: p.title,
+        totalChits: resolvePlanTotalChits(p),
+        price: p.price,
+        upgradePrice: p.price,
+      }))
+      .sort((a, b) => a.price - b.price);
+  }
+
   const candidates = active
     ? plans.filter((p) => {
         const matched = matchCatalogPlan(plans, active);
@@ -281,8 +308,39 @@ async function findActive(
   }).sort({ endsAt: -1 });
 }
 
+/** All plans currently usable by the user, soonest expiry first. */
+async function findActiveAll(
+  userId: Types.ObjectId | string,
+  audience: SubscriptionPlanAudience
+): Promise<IAgentSubscriptionDocument[]> {
+  await expireLapsed(userId, audience);
+  return AgentSubscription.find({
+    userId,
+    status: AGENT_SUBSCRIPTION_STATUS.ACTIVE,
+    startsAt: { $lte: new Date() },
+    endsAt: { $gt: new Date() },
+  }).sort({ endsAt: 1 });
+}
+
 async function countActiveChits(agentId: Types.ObjectId | string): Promise<number> {
   return Chit.countDocuments({ agentId, status: CHIT_STATUS.ACTIVE });
+}
+
+/** Active chits per subscription (chits without a plan link are ignored). */
+async function countActiveChitsBySubscription(
+  agentId: Types.ObjectId | string
+): Promise<Map<string, number>> {
+  const rows = await Chit.aggregate<{ _id: Types.ObjectId; count: number }>([
+    {
+      $match: {
+        agentId: new Types.ObjectId(String(agentId)),
+        status: CHIT_STATUS.ACTIVE,
+        subscriptionId: { $ne: null },
+      },
+    },
+    { $group: { _id: '$subscriptionId', count: { $sum: 1 } } },
+  ]);
+  return new Map(rows.map((row) => [row._id.toString(), row.count]));
 }
 
 async function loadSubscriber(userId: string, role: UserRole): Promise<IUserDocument> {
@@ -295,7 +353,7 @@ export class AgentSubscriptionService {
   constructor(private readonly config: SubscriptionAudienceConfig) {}
 
   async createOrder(userId: string, input: CreateAgentSubscriptionOrderInput) {
-    const { audience, role, tracksChitQuota } = this.config;
+    const { audience, role, tracksChitQuota, allowMultiple } = this.config;
     const user = await loadSubscriber(userId, role);
     const plan = await SubscriptionPlan.findOne({
       _id: input.planId,
@@ -304,7 +362,8 @@ export class AgentSubscriptionService {
     });
     if (!plan) throw notFound('Subscription plan not found');
 
-    const active = await findActive(user._id, audience);
+    // Independent plans never reference or subtract an existing subscription.
+    const active = allowMultiple ? null : await findActive(user._id, audience);
     let kind: (typeof AGENT_SUBSCRIPTION_KINDS)[keyof typeof AGENT_SUBSCRIPTION_KINDS] =
       AGENT_SUBSCRIPTION_KINDS.NEW;
     let amount = plan.price;
@@ -350,7 +409,7 @@ export class AgentSubscriptionService {
   }
 
   async confirm(userId: string, input: ConfirmAgentSubscriptionInput) {
-    const { audience, role } = this.config;
+    const { audience, role, allowMultiple } = this.config;
     const user = await loadSubscriber(userId, role);
     const order = await SubscriptionPaymentOrder.findOne({ orderId: input.orderId });
     if (!order || !order.userId.equals(user._id)) {
@@ -451,7 +510,7 @@ export class AgentSubscriptionService {
         throw err;
       }
     } else {
-      const active = await findActive(user._id, audience);
+      const active = allowMultiple ? null : await findActive(user._id, audience);
       if (active) {
         await releaseOrder();
         throw conflict(
@@ -482,10 +541,17 @@ export class AgentSubscriptionService {
     }
 
     const invoice = await this.ensureInvoice(subscription, user);
+
+    // Chits locked by an expired plan unlock when the new plan can hold them.
+    const restoredChits = allowMultiple
+      ? await restoreLockedChits(user._id, subscription)
+      : 0;
+
     return {
       kind: subscription.kind,
       subscription: toSubscriptionDto(subscription),
       invoice: toInvoiceDto(invoice, user),
+      restoredChits,
     };
   }
 
@@ -498,8 +564,76 @@ export class AgentSubscriptionService {
     return { items: rows.map(toSubscriptionDto) };
   }
 
+  /** Agent view: several independent plans, each with its own chit quota. */
+  private async getCurrentMulti(userId: string) {
+    const { audience } = this.config;
+    const actives = await findActiveAll(userId, audience);
+
+    // A plan bought before another one expired has no purchase event to adopt
+    // that plan's chits, so let any plan with room take whole locked groups.
+    const newestFirst = [...actives].sort(
+      (a, b) => b.startsAt.getTime() - a.startsAt.getTime()
+    );
+    for (const sub of newestFirst) {
+      await restoreLockedChits(userId, sub);
+    }
+
+    const [plans, usedBySub, lockedPlans] = await Promise.all([
+      loadPlans(audience),
+      countActiveChitsBySubscription(userId),
+      listLockedChitGroups(userId),
+    ]);
+
+    const activePlans = actives.map((sub) => {
+      const used = usedBySub.get(sub._id.toString()) ?? 0;
+      const total = sub.totalChits ?? 0;
+      return {
+        ...toSubscriptionDto(sub),
+        usedChits: used,
+        remainingChits: Math.max(0, total - used),
+      };
+    });
+    const expiringPlans = activePlans
+      .filter((p) => p.expiringSoon)
+      .map((p) => ({ ...p, chitsAtRisk: p.usedChits }));
+
+    const totalChits = activePlans.reduce((sum, p) => sum + p.totalChits, 0);
+    const usedChits = activePlans.reduce((sum, p) => sum + p.usedChits, 0);
+    const remainingChits = Math.max(0, totalChits - usedChits);
+
+    // `active` keeps the single-plan shape: the most recently bought plan.
+    const latest = [...actives].sort(
+      (a, b) => b.startsAt.getTime() - a.startsAt.getTime()
+    )[0];
+    const subscribedPlanIds = actives.map((sub) =>
+      (matchCatalogPlan(plans, sub)?._id ?? sub.planId).toString()
+    );
+
+    return {
+      active: latest ? toSubscriptionDto(latest) : null,
+      hasActivePlan: actives.length > 0,
+      subscribedPlanId: latest
+        ? (matchCatalogPlan(plans, latest)?._id ?? latest.planId).toString()
+        : null,
+      subscribedPlanIds,
+      daysRemaining: activePlans[0]?.daysRemaining ?? null,
+      expiringSoon: expiringPlans.length > 0,
+      upgradeOptions: buildUpgradeOptions(plans, null, true, true),
+      totalChits,
+      usedChits,
+      remainingChits,
+      limitReached: actives.length > 0 && remainingChits === 0,
+      canCreateChit: remainingChits > 0,
+      activePlans,
+      expiringPlans,
+      lockedPlans,
+    };
+  }
+
   async getCurrent(userId: string) {
-    const { audience, tracksChitQuota } = this.config;
+    const { audience, tracksChitQuota, allowMultiple } = this.config;
+    if (allowMultiple && tracksChitQuota) return this.getCurrentMulti(userId);
+
     const [active, plans, usedChits] = await Promise.all([
       findActive(userId, audience),
       loadPlans(audience),
@@ -533,14 +667,17 @@ export class AgentSubscriptionService {
 
   /** Blocks actions that only need an active plan (e.g. promotion PDFs). */
   async assertHasActivePlan(agentId: string): Promise<void> {
-    const { audience, tracksChitQuota } = this.config;
-    const active = await findActive(agentId, audience);
+    const { audience, tracksChitQuota, allowMultiple } = this.config;
+    const active = allowMultiple
+      ? ((await findActiveAll(agentId, audience))[0] ?? null)
+      : await findActive(agentId, audience);
     if (active) return;
 
     const upgradeOptions = buildUpgradeOptions(
       await loadPlans(audience),
       null,
-      tracksChitQuota
+      tracksChitQuota,
+      allowMultiple
     );
     throw badRequest(API_MESSAGES.SUBSCRIPTION_REQUIRED, {
       reason: SUBSCRIPTION_BLOCK_REASONS.REQUIRED,
@@ -551,16 +688,56 @@ export class AgentSubscriptionService {
   }
 
   /** Blocks chit creation when the agent has no active plan or is at its limit. */
-  async assertCanCreateChit(agentId: string): Promise<void> {
-    const { audience, tracksChitQuota } = this.config;
-    if (!tracksChitQuota) return;
+  async assertCanCreateChit(
+    agentId: string
+  ): Promise<{ subscriptionId: Types.ObjectId | null }> {
+    const { audience, tracksChitQuota, allowMultiple } = this.config;
+    if (!tracksChitQuota) return { subscriptionId: null };
+
+    if (allowMultiple) {
+      const [actives, usedBySub] = await Promise.all([
+        findActiveAll(agentId, audience),
+        countActiveChitsBySubscription(agentId),
+      ]);
+      // Soonest-expiring plan that still has a free slot gets the chit.
+      const target = actives.find(
+        (sub) => (usedBySub.get(sub._id.toString()) ?? 0) < (sub.totalChits ?? 0)
+      );
+      if (target) return { subscriptionId: target._id };
+
+      const totalChits = actives.reduce((sum, s) => sum + (s.totalChits ?? 0), 0);
+      const usedChits = actives.reduce(
+        (sum, s) => sum + (usedBySub.get(s._id.toString()) ?? 0),
+        0
+      );
+      const upgradeOptions = buildUpgradeOptions(
+        await loadPlans(audience),
+        null,
+        tracksChitQuota,
+        true
+      );
+      if (!actives.length) {
+        throw badRequest(API_MESSAGES.SUBSCRIPTION_REQUIRED, {
+          reason: SUBSCRIPTION_BLOCK_REASONS.REQUIRED,
+          totalChits,
+          usedChits,
+          upgradeOptions,
+        });
+      }
+      throw badRequest(API_MESSAGES.SUBSCRIPTION_LIMIT_REACHED, {
+        reason: SUBSCRIPTION_BLOCK_REASONS.LIMIT_REACHED,
+        totalChits,
+        usedChits,
+        upgradeOptions,
+      });
+    }
 
     const [active, usedChits] = await Promise.all([
       findActive(agentId, audience),
       countActiveChits(agentId),
     ]);
     const totalChits = active?.totalChits ?? 0;
-    if (active && usedChits < totalChits) return;
+    if (active && usedChits < totalChits) return { subscriptionId: active._id };
 
     const upgradeOptions = buildUpgradeOptions(
       await loadPlans(audience),

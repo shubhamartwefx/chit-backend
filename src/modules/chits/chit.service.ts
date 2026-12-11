@@ -45,6 +45,13 @@ import {
   INSTALLMENT_STATUS,
 } from '../installments/installment.model';
 import { agentSubscriptionService } from '../agent-subscriptions/agent-subscription.service';
+import {
+  assertChitPlanActive,
+  loadPlanLockMap,
+  loadSubscriptionStateMap,
+  planLockForChit,
+  type PlanLockInfo,
+} from './chit-plan-lock';
 
 type MemberInput = { bidderId: string; numberOfTickets: number };
 
@@ -411,6 +418,7 @@ function toChitDto(
     agentCompanyName?: string | null;
     agentStatus?: string | null;
     paidMonthsByBidder?: Map<string, number>;
+    planLock?: PlanLockInfo;
   }
 ) {
   const completedMonths = chit.completedMonths ?? 0;
@@ -447,6 +455,11 @@ function toChitDto(
     ticketsRemaining,
     isTicketFull: ticketCount >= chit.maxBidders,
     status: chit.status,
+    // Read-only while the owning plan is expired; unlocks when a plan restores it.
+    planLocked: options?.planLock?.locked ?? false,
+    planExpiredOn: options?.planLock?.expiredOn
+      ? options.planLock.expiredOn.toISOString()
+      : null,
     agentId,
     agentDisplayId: agentId ? formatAgentDisplayId(agentId) : null,
     agentStatus: options?.agentStatus ?? null,
@@ -502,8 +515,13 @@ async function toEnrichedChitDto(
         : new Types.ObjectId(String(rawId));
     paidMonthsByBidder = await loadPaidMonthsByBidder(chitObjectId);
   }
+  const planLock = planLockForChit(
+    chit,
+    await loadSubscriptionStateMap([chit.subscriptionId])
+  );
   return toChitDto(chit, {
     ...options,
+    planLock,
     agentName: agent?.name ?? null,
     agentPhone: agent?.phone ?? null,
     agentCompanyName: agent?.companyName ?? null,
@@ -579,6 +597,8 @@ export class ChitService {
       items.map((doc) => (doc.agentId ? doc.agentId.toString() : null))
     );
 
+    const lockMap = await loadPlanLockMap(items);
+
     return {
       items: items.map((doc) => {
         const agentId = doc.agentId ? doc.agentId.toString() : null;
@@ -586,6 +606,7 @@ export class ChitService {
         return toChitDto(doc as unknown as IChitDocument, {
           includeMembers: false,
           actor,
+          planLock: lockMap.get(doc._id.toString()),
           agentName: agent?.name ?? null,
           agentPhone: agent?.phone ?? null,
           agentStatus: agent?.status ?? null,
@@ -667,8 +688,11 @@ export class ChitService {
       branchStoreId: input.branchStoreId,
     });
 
+    let subscriptionId: Types.ObjectId | null = null;
     if (agentId && actor.role === USER_ROLES.AGENT) {
-      await agentSubscriptionService.assertCanCreateChit(agentId.toString());
+      ({ subscriptionId } = await agentSubscriptionService.assertCanCreateChit(
+        agentId.toString()
+      ));
     }
 
     const maxBidders = input.maxBidders;
@@ -701,6 +725,7 @@ export class ChitService {
       completedMonths,
       status,
       agentId,
+      subscriptionId,
       branchStoreId,
       members,
       createdBy: new Types.ObjectId(actor.sub),
@@ -721,6 +746,7 @@ export class ChitService {
     if (!chit) {
       throw notFound('Chit not found');
     }
+    await assertChitPlanActive(chit, actor);
 
     if (input.type !== undefined) chit.type = input.type;
     if (input.amountInLakhs !== undefined) {
@@ -799,6 +825,7 @@ export class ChitService {
     if (!chit) {
       throw notFound('Chit not found');
     }
+    await assertChitPlanActive(chit, actor);
 
     chit.status = CHIT_STATUS.DELETED;
     await chit.save();
@@ -823,6 +850,7 @@ export class ChitService {
     if (!chit) {
       throw notFound('Chit not found');
     }
+    await assertChitPlanActive(chit, actor);
 
     const exists = chit.members.some(
       (m) => m.bidderId.toString() === input.bidderId
@@ -867,6 +895,7 @@ export class ChitService {
     if (!chit) {
       throw notFound('Chit not found');
     }
+    await assertChitPlanActive(chit, actor);
 
     const member = chit.members.find((m) => m.bidderId.toString() === bidderId);
     if (!member) {
@@ -896,6 +925,7 @@ export class ChitService {
     if (!chit) {
       throw notFound('Chit not found');
     }
+    await assertChitPlanActive(chit, actor);
 
     const before = chit.members.length;
     chit.members = chit.members.filter(
@@ -931,6 +961,7 @@ export class ChitService {
     if (!chit) {
       throw notFound('Chit not found');
     }
+    await assertChitPlanActive(chit, actor);
 
     const source = chit.members.find(
       (m) => m.bidderId.toString() === fromBidderId
@@ -1023,6 +1054,7 @@ export class ChitService {
     if (!chit) {
       throw notFound('Chit not found');
     }
+    await assertChitPlanActive(chit, actor);
 
     const member = chit.members.find((m) => m.bidderId.toString() === bidderId);
     if (!member) {
@@ -1070,6 +1102,7 @@ export class ChitService {
   ) {
     const chit = await Chit.findOne(buildScopedChitByIdFilter(actor, chitId));
     if (!chit) throw notFound('Chit not found');
+    await assertChitPlanActive(chit, actor);
 
     const member = chit.members.find((m) => m.bidderId.toString() === bidderId);
     if (!member) throw notFound('Member not found on this chit');
@@ -1114,6 +1147,7 @@ export class ChitService {
   ) {
     const chit = await Chit.findOne(buildScopedChitByIdFilter(actor, chitId));
     if (!chit) throw notFound('Chit not found');
+    await assertChitPlanActive(chit, actor);
 
     const member = chit.members.find((m) => m.bidderId.toString() === bidderId);
     if (!member) throw notFound('Member not found on this chit');
