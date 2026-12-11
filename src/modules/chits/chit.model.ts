@@ -59,6 +59,8 @@ export interface IChit {
   completedMonths: number;
   status: ChitStatus;
   agentId?: Types.ObjectId | null;
+  /** Agent subscription this chit was created under (drives plan expiry lock). */
+  subscriptionId?: Types.ObjectId | null;
   branchStoreId?: Types.ObjectId | null;
   members: IChitMember[];
   createdBy: Types.ObjectId;
@@ -141,6 +143,12 @@ const chitSchema = new Schema<IChitDocument>(
     agentId: {
       type: Schema.Types.ObjectId,
       ref: 'User',
+      default: null,
+      index: true,
+    },
+    subscriptionId: {
+      type: Schema.Types.ObjectId,
+      ref: 'AgentSubscription',
       default: null,
       index: true,
     },

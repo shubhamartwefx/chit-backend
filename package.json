@@ -12,6 +12,7 @@
     "cleanup:operators": "tsx src/scripts/cleanup-operators.ts",
     "migrate:branch-store": "tsx src/scripts/migrate-admin-to-branch-store.ts",
     "migrate:agent-chits-write": "tsx src/scripts/migrate-agent-chits-write.ts",
+    "migrate:chit-subscriptions": "tsx src/scripts/migrate-chit-subscriptions.ts",
     "lint": "tsc --noEmit"
   },
   "engines": {

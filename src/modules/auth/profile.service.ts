@@ -17,7 +17,6 @@ import {
   type UserRole,
 } from '../../config/roles';
 import { resolveSuperAdminTier } from '../../config/rbac';
-import { Chit, CHIT_STATUS } from '../chits/chit.model';
 import { normalizePreferences } from '../user-preferences/user-preferences.service';
 import { User } from '../users/user.model';
 import type { UpdateProfileInput } from './auth.validation';
@@ -33,6 +32,13 @@ export type NomineeSummary = {
 };
 
 const OBJECT_ID_RE = /^[a-f\d]{24}$/i;
+
+/** Roles that may be linked as a nominee (super admin is excluded). */
+const NOMINEE_ELIGIBLE_ROLES: UserRole[] = [
+  USER_ROLES.AGENT,
+  USER_ROLES.BIDDER,
+  USER_ROLES.BRANCH_STORE,
+];
 
 function toNomineeSummary(user: {
   _id: { toString(): string };
@@ -55,29 +61,16 @@ function toNomineeSummary(user: {
 }
 
 export class ProfileService {
-  /** Nominee must be an active user enrolled in at least one non-deleted chit. */
-  private async filterEnrolledUserIds(userIds: string[]): Promise<string[]> {
-    if (!userIds.length) return [];
-    const objectIds = userIds
-      .filter((id) => OBJECT_ID_RE.test(id))
-      .map((id) => new Types.ObjectId(id));
-    if (!objectIds.length) return [];
-
-    const enrolled = await Chit.distinct('members.bidderId', {
-      status: { $ne: CHIT_STATUS.DELETED },
-      'members.bidderId': { $in: objectIds },
-    });
-
-    return enrolled.map((id) => id.toString());
-  }
-
-  private async assertEnrolledNomineeIds(userIds: string[]) {
-    const enrolled = await this.filterEnrolledUserIds(userIds);
-    const enrolledSet = new Set(enrolled);
-    const missing = userIds.filter((id) => !enrolledSet.has(id));
-    if (missing.length) {
+  /** Nominee must be an active agent, bidder or branch user (not super admin). */
+  private async assertEligibleNomineeRoles(userIds: string[]) {
+    const eligible = await User.find({
+      _id: { $in: userIds },
+      status: USER_STATUS.ACTIVE,
+      role: { $in: NOMINEE_ELIGIBLE_ROLES },
+    }).select('_id');
+    if (eligible.length !== userIds.length) {
       throw badRequest(
-        'Nominee must have chit-fund enrollment (be a member of an active chit)'
+        'Nominee must be an active agent, bidder or branch user'
       );
     }
   }
@@ -229,7 +222,7 @@ export class ProfileService {
         );
       }
 
-      await this.assertEnrolledNomineeIds(uniqueIds);
+      await this.assertEligibleNomineeRoles(uniqueIds);
 
       const now = new Date();
       user.nominees = uniqueIds.map((id) => ({
@@ -273,15 +266,12 @@ export class ProfileService {
       .select('name phone countryCode aadhaarLast4 role')
       .limit(10);
 
-    const candidates = users.filter((u) => u._id.toString() !== userId);
-    if (!candidates.length) return [];
-
-    const enrolledIds = new Set(
-      await this.filterEnrolledUserIds(candidates.map((u) => u._id.toString()))
-    );
-
-    return candidates
-      .filter((u) => enrolledIds.has(u._id.toString()))
+    return users
+      .filter(
+        (u) =>
+          u._id.toString() !== userId &&
+          NOMINEE_ELIGIBLE_ROLES.includes(u.role as UserRole)
+      )
       .map(toNomineeSummary);
   }
 }
