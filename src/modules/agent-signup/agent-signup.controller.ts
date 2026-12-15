@@ -6,6 +6,9 @@ import { agentSignupService } from './agent-signup.service';
 import {
   CompleteRegistrationInput,
   DigilockerCallbackQuery,
+  OfflineAadhaarInput,
+  OfflineStartInput,
+  OfflineVerifyPhoneOtpInput,
   RequestAadhaarOtpInput,
   SessionIdBody,
   VerifyAadhaarOtpInput,
@@ -95,6 +98,87 @@ export class AgentSignupController {
         }
       );
       sendSuccessWithKey(res, data, 'CREATED', API_MESSAGES.AGENT_REGISTERED);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async startOffline(req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await agentSignupService.startOffline(
+        req.body as OfflineStartInput
+      );
+      sendSuccess(res, data, data.message ?? API_MESSAGES.OTP_SENT);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async resendOfflinePhoneOtp(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { sessionId } = req.body as SessionIdBody;
+      const data = await agentSignupService.resendOfflinePhoneOtp(sessionId);
+      sendSuccess(res, data, data.message ?? API_MESSAGES.OTP_SENT);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async verifyOfflinePhoneOtp(req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await agentSignupService.verifyOfflinePhoneOtp(
+        req.body as OfflineVerifyPhoneOtpInput
+      );
+      sendSuccess(res, data, 'Phone verified successfully');
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async captureOfflineAadhaar(req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await agentSignupService.captureOfflineAadhaar(
+        req.body as OfflineAadhaarInput
+      );
+      sendSuccess(res, data, 'Aadhaar details saved');
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async uploadOfflinePdf(req: Request, res: Response, next: NextFunction) {
+    try {
+      const sessionId = String(req.body.sessionId ?? '');
+      const pdfPassword = String(req.body.pdfPassword ?? '');
+      const data = await agentSignupService.uploadOfflinePdf({
+        sessionId,
+        pdfPassword,
+        file: req.file!,
+      });
+      sendSuccess(res, data, 'Aadhaar PDF uploaded');
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async uploadOfflineXml(req: Request, res: Response, next: NextFunction) {
+    try {
+      const sessionId = String(req.body.sessionId ?? '');
+      const data = await agentSignupService.uploadOfflineXml({
+        sessionId,
+        file: req.file!,
+      });
+      sendSuccess(res, data, 'Aadhaar XML uploaded');
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async confirmOfflineDocs(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { sessionId } = req.body as SessionIdBody;
+      const data = await agentSignupService.confirmOfflineDocs(sessionId);
+      sendSuccess(res, data, 'Offline KYC documents confirmed');
     } catch (err) {
       next(err);
     }

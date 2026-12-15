@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { AgentReport } from '../modules/agent-reports/agent-report.model';
+import { ensureTutorialIndexes } from '../modules/tutorials/tutorial.model';
 import { User } from '../modules/users/user.model';
 import { env } from './env';
 
@@ -49,6 +50,11 @@ export async function connectDatabase(): Promise<void> {
       await AgentReport.syncIndexes();
     } catch (err) {
       console.warn('[indexes] AgentReport.syncIndexes warning:', err);
+    }
+    try {
+      await ensureTutorialIndexes();
+    } catch (err) {
+      console.warn('[indexes] Tutorial index repair warning:', err);
     }
   } catch (err: unknown) {
     const error =

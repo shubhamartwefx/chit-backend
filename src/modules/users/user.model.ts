@@ -10,10 +10,28 @@ export const VERIFICATION_METHODS = {
   MANUAL: 'manual',
   DIGILOCKER: 'digilocker',
   ADMIN_PROVISIONED: 'admin_provisioned',
+  OFFLINE: 'offline',
 } as const;
 
 export type VerificationMethod =
   (typeof VERIFICATION_METHODS)[keyof typeof VERIFICATION_METHODS];
+
+export const KYC_REVIEW_STATUS = {
+  PENDING: 'pending',
+  APPROVED: 'approved',
+  REJECTED: 'rejected',
+} as const;
+
+export type KycReviewStatus =
+  (typeof KYC_REVIEW_STATUS)[keyof typeof KYC_REVIEW_STATUS];
+
+export const KYC_REVIEWED_BY_ROLES = {
+  SUPER_ADMIN: 'super_admin',
+  AGENT: 'agent',
+} as const;
+
+export type KycReviewedByRole =
+  (typeof KYC_REVIEWED_BY_ROLES)[keyof typeof KYC_REVIEWED_BY_ROLES];
 
 export interface IAadhaarAddress {
   street: string;
@@ -99,6 +117,16 @@ export interface IUser {
   aadhaarEncrypted?: string | null;
   aadhaarVerifiedAt?: Date | null;
   verificationMethod?: VerificationMethod | null;
+  kycReviewStatus?: KycReviewStatus | null;
+  kycReviewedAt?: Date | null;
+  kycReviewedBy?: Types.ObjectId | null;
+  kycReviewedByRole?: KycReviewedByRole | null;
+  kycRejectReason?: string | null;
+  aadhaarPdfKey?: string | null;
+  aadhaarXmlKey?: string | null;
+  aadhaarPdfPasswordEncrypted?: string | null;
+  aadhaarPdfFileName?: string | null;
+  aadhaarXmlFileName?: string | null;
   nominees?: INomineeLink[];
   preferences?: IUserPreferences;
   totpSecret?: string | null;
@@ -211,6 +239,29 @@ const userSchema = new Schema<IUserDocument>(
       enum: Object.values(VERIFICATION_METHODS),
       default: undefined,
     },
+    kycReviewStatus: {
+      type: String,
+      enum: Object.values(KYC_REVIEW_STATUS),
+      default: null,
+      index: true,
+    },
+    kycReviewedAt: { type: Date, default: null },
+    kycReviewedBy: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    kycReviewedByRole: {
+      type: String,
+      enum: Object.values(KYC_REVIEWED_BY_ROLES),
+      default: null,
+    },
+    kycRejectReason: { type: String, default: null, trim: true },
+    aadhaarPdfKey: { type: String, default: null },
+    aadhaarXmlKey: { type: String, default: null },
+    aadhaarPdfPasswordEncrypted: { type: String, default: null, select: false },
+    aadhaarPdfFileName: { type: String, default: null },
+    aadhaarXmlFileName: { type: String, default: null },
     nominees: { type: [nomineeLinkSchema], default: [] },
     preferences: {
       type: userPreferencesSchema,

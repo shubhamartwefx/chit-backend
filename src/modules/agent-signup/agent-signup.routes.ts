@@ -2,10 +2,19 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { API_STATUS } from '../../common/status';
 import { validate } from '../../middlewares/validate';
+import {
+  requireKycUploadedFile,
+  uploadKycPdf,
+  uploadKycXml,
+} from '../kyc-media';
 import { agentSignupController } from './agent-signup.controller';
 import {
   completeRegistrationSchema,
   digilockerCallbackQuerySchema,
+  offlineAadhaarSchema,
+  offlineStartSchema,
+  offlineUploadFieldsSchema,
+  offlineVerifyPhoneOtpSchema,
   requestAadhaarOtpSchema,
   sessionIdBodySchema,
   sessionIdParamSchema,
@@ -71,6 +80,62 @@ router.post(
   validate(completeRegistrationSchema),
   (req, res, next) =>
     agentSignupController.completeRegistration(req, res, next)
+);
+
+router.post(
+  '/offline/start',
+  signupLimiter,
+  validate(offlineStartSchema),
+  (req, res, next) => agentSignupController.startOffline(req, res, next)
+);
+
+router.post(
+  '/offline/resend-phone-otp',
+  signupLimiter,
+  validate(sessionIdBodySchema),
+  (req, res, next) =>
+    agentSignupController.resendOfflinePhoneOtp(req, res, next)
+);
+
+router.post(
+  '/offline/verify-phone-otp',
+  signupLimiter,
+  validate(offlineVerifyPhoneOtpSchema),
+  (req, res, next) =>
+    agentSignupController.verifyOfflinePhoneOtp(req, res, next)
+);
+
+router.post(
+  '/offline/aadhaar',
+  signupLimiter,
+  validate(offlineAadhaarSchema),
+  (req, res, next) =>
+    agentSignupController.captureOfflineAadhaar(req, res, next)
+);
+
+router.post(
+  '/offline/upload-pdf',
+  signupLimiter,
+  uploadKycPdf,
+  requireKycUploadedFile,
+  validate(offlineUploadFieldsSchema),
+  (req, res, next) => agentSignupController.uploadOfflinePdf(req, res, next)
+);
+
+router.post(
+  '/offline/upload-xml',
+  signupLimiter,
+  uploadKycXml,
+  requireKycUploadedFile,
+  validate(sessionIdBodySchema),
+  (req, res, next) => agentSignupController.uploadOfflineXml(req, res, next)
+);
+
+router.post(
+  '/offline/confirm-docs',
+  signupLimiter,
+  validate(sessionIdBodySchema),
+  (req, res, next) => agentSignupController.confirmOfflineDocs(req, res, next)
 );
 
 export default router;

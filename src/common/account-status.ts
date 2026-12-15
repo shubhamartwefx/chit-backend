@@ -8,12 +8,24 @@ export interface AccountStatusCheck {
   statusReason?: string | null;
   /** When present, blocked bidders may still obtain a session (locked dashboard). */
   role?: UserRole | string;
+  verificationMethod?: string | null;
+  kycReviewStatus?: string | null;
+}
+
+/** Offline KYC rejected users may log in to re-upload documents. */
+export function isOfflineKycRejectedResubmit(account: AccountStatusCheck): boolean {
+  return (
+    account.status === USER_STATUS.INACTIVE &&
+    account.verificationMethod === 'offline' &&
+    account.kycReviewStatus === 'rejected'
+  );
 }
 
 /**
  * Reject inactive accounts at login/refresh.
  * Blocked bidders may sign in so the FE can show a locked home with support details.
- * Other roles stay locked out at login when blocked.
+ * Offline KYC-rejected users may sign in to resubmit documents.
+ * Other roles stay locked out at login when blocked/inactive.
  */
 export function assertAccountCanAuthenticate(
   account: AccountStatusCheck
@@ -26,6 +38,9 @@ export function assertAccountCanAuthenticate(
       account.statusReason?.trim() || FALLBACK_BLOCK_REASON
     );
   }
+  if (isOfflineKycRejectedResubmit(account)) {
+    return;
+  }
   if (account.status !== USER_STATUS.ACTIVE) {
     throw accessDenied('Your account is inactive. Contact support.');
   }
@@ -33,12 +48,16 @@ export function assertAccountCanAuthenticate(
 
 /**
  * Reject inactive accounts; allow blocked through bearer auth so /me can
- * return status. Use assertNotBlocked on mutating routes.
+ * return status. Offline KYC-rejected users are also allowed for resubmit.
+ * Use assertNotBlocked on mutating routes.
  */
 export function assertAccountActiveOrBlocked(
   account: AccountStatusCheck
 ): void {
   if (account.status === USER_STATUS.BLOCKED) {
+    return;
+  }
+  if (isOfflineKycRejectedResubmit(account)) {
     return;
   }
   if (account.status !== USER_STATUS.ACTIVE) {
