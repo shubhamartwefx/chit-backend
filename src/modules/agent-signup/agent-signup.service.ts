@@ -35,6 +35,7 @@ import {
 } from '../kyc-providers/digilocker.provider';
 import type { IVerifiedAadhaarProfile } from '../kyc-providers/types';
 import {
+  KYC_REVIEW_STATUS,
   User,
   VERIFICATION_METHODS,
 } from '../users/user.model';
@@ -45,9 +46,21 @@ import {
   SIGNUP_METHODS,
   SIGNUP_STATUS,
 } from './agent-signup.model';
+import { kycMediaService } from '../kyc-media';
+import {
+  encryptPdfPassword,
+  issuePhoneOtp,
+  maskPhone,
+  offlinePlaceholderProfile,
+  profileFromOfflineXmlKey,
+  verifyPhoneOtpHash,
+} from '../offline-signup/offline-signup.helpers';
 import {
   CompleteRegistrationInput,
   DigilockerCallbackQuery,
+  OfflineAadhaarInput,
+  OfflineStartInput,
+  OfflineVerifyPhoneOtpInput,
   RequestAadhaarOtpInput,
   VerifyAadhaarOtpInput,
 } from './agent-signup.validation';
@@ -401,12 +414,290 @@ export class AgentSignupService {
     };
   }
 
+  async startOffline(input: OfflineStartInput) {
+    const phone = normalizePhone(input.phone);
+    if (!isValidIndianPhone(phone)) {
+      throw badRequest('Enter a valid 10-digit Indian mobile number');
+    }
+    await this.assertNoExistingAgentByPhone(phone);
+
+    const countryCode = input.countryCode?.trim() || '+91';
+    const challenge = await issuePhoneOtp({ phone, countryCode });
+    const sessionId = newSessionId();
+    const masked = maskPhone(phone);
+
+    await AgentSignupSession.create({
+      sessionId,
+      method: SIGNUP_METHODS.OFFLINE,
+      status: SIGNUP_STATUS.PENDING_PHONE_OTP,
+      countryCode,
+      phone,
+      maskedPhone: masked,
+      otpHash: challenge.otpHash,
+      attempts: 0,
+      otpExpiresAt: challenge.expiresAt,
+      expiresAt: sessionExpiresAt(),
+    });
+
+    return {
+      sessionId,
+      maskedPhone: masked,
+      expiresInMinutes: env.OTP_EXPIRY_MINUTES,
+      message: 'OTP sent to mobile number',
+      ...(challenge.mockOtpHint ? { mockOtpHint: challenge.mockOtpHint } : {}),
+    };
+  }
+
+  async resendOfflinePhoneOtp(sessionId: string) {
+    const session = await this.getActiveSession(sessionId);
+    if (session.method !== SIGNUP_METHODS.OFFLINE) {
+      throw badRequest('Phone OTP resend is only for offline KYC signup');
+    }
+    if (session.status !== SIGNUP_STATUS.PENDING_PHONE_OTP) {
+      throw badRequest('Phone OTP has already been verified for this session');
+    }
+    if (!session.phone || !session.countryCode) {
+      throw badRequest('Signup session is missing phone details');
+    }
+
+    const challenge = await issuePhoneOtp({
+      phone: session.phone,
+      countryCode: session.countryCode,
+    });
+    session.otpHash = challenge.otpHash;
+    session.attempts = 0;
+    session.otpExpiresAt = challenge.expiresAt;
+    session.expiresAt = sessionExpiresAt();
+    await session.save();
+
+    return {
+      sessionId: session.sessionId,
+      maskedPhone: session.maskedPhone ?? maskPhone(session.phone),
+      expiresInMinutes: env.OTP_EXPIRY_MINUTES,
+      message: 'OTP resent to mobile number',
+      ...(challenge.mockOtpHint ? { mockOtpHint: challenge.mockOtpHint } : {}),
+    };
+  }
+
+  async verifyOfflinePhoneOtp(input: OfflineVerifyPhoneOtpInput) {
+    const session = await this.getActiveSession(input.sessionId);
+    if (session.method !== SIGNUP_METHODS.OFFLINE) {
+      throw badRequest('Phone OTP verify is only for offline KYC signup');
+    }
+    if (session.status !== SIGNUP_STATUS.PENDING_PHONE_OTP) {
+      throw badRequest('Phone OTP has already been verified for this session');
+    }
+    if (!session.otpExpiresAt || session.otpExpiresAt.getTime() < Date.now()) {
+      throw unauthorized('OTP has expired. Request a new OTP.');
+    }
+    if (session.attempts >= env.OTP_MAX_ATTEMPTS) {
+      throw unauthorized('Too many invalid OTP attempts. Request a new OTP.');
+    }
+
+    const valid = await verifyPhoneOtpHash(input.otp, session.otpHash);
+    if (!valid) {
+      session.attempts += 1;
+      await session.save();
+      throw unauthorized('Invalid OTP');
+    }
+
+    session.status = SIGNUP_STATUS.PHONE_VERIFIED;
+    session.otpHash = null;
+    session.attempts = 0;
+    session.otpExpiresAt = null;
+    session.expiresAt = sessionExpiresAt();
+    await session.save();
+
+    return {
+      sessionId: session.sessionId,
+      status: session.status,
+      maskedPhone: session.maskedPhone,
+    };
+  }
+
+  async captureOfflineAadhaar(input: OfflineAadhaarInput) {
+    const session = await this.getActiveSession(input.sessionId);
+    if (session.method !== SIGNUP_METHODS.OFFLINE) {
+      throw badRequest('Aadhaar capture is only for offline KYC signup');
+    }
+    if (
+      session.status !== SIGNUP_STATUS.PHONE_VERIFIED &&
+      session.status !== SIGNUP_STATUS.AADHAAR_CAPTURED
+    ) {
+      throw badRequest('Verify phone OTP before capturing Aadhaar');
+    }
+    if (input.aadhaarNumber !== input.aadhaarNumberConfirm) {
+      throw badRequest('Aadhaar number and confirmation do not match');
+    }
+    if (!isValidAadhaar(input.aadhaarNumber)) {
+      throw badRequest('Enter a valid 12-digit Aadhaar number');
+    }
+
+    const aadhaar = normalizeAadhaar(input.aadhaarNumber);
+    const aadhaarFingerprint = fingerprintAadhaar(aadhaar, env.JWT_SECRET);
+    await this.assertNoExistingAgentByFingerprint(aadhaarFingerprint);
+
+    const last4 = aadhaar.slice(-4);
+    session.aadhaarFingerprint = aadhaarFingerprint;
+    session.aadhaarLast4 = last4;
+    session.aadhaarEncrypted = encryptAadhaar(aadhaar);
+    session.verifiedProfile = offlinePlaceholderProfile(last4);
+    session.status = SIGNUP_STATUS.AADHAAR_CAPTURED;
+    session.expiresAt = sessionExpiresAt();
+    await session.save();
+
+    return {
+      sessionId: session.sessionId,
+      status: session.status,
+      aadhaarLast4: last4,
+    };
+  }
+
+  async uploadOfflinePdf(input: {
+    sessionId: string;
+    pdfPassword: string;
+    file: Express.Multer.File;
+  }) {
+    const session = await this.getActiveSession(input.sessionId);
+    if (session.method !== SIGNUP_METHODS.OFFLINE) {
+      throw badRequest('PDF upload is only for offline KYC signup');
+    }
+    if (
+      session.status !== SIGNUP_STATUS.AADHAAR_CAPTURED &&
+      session.status !== SIGNUP_STATUS.DOCS_UPLOADED &&
+      session.status !== SIGNUP_STATUS.VERIFIED
+    ) {
+      throw badRequest('Capture Aadhaar before uploading PDF');
+    }
+    if (!input.pdfPassword?.trim()) {
+      throw badRequest('PDF password is required');
+    }
+
+    const uploaded = await kycMediaService.uploadBuffer({
+      kind: 'pdf',
+      role: 'agent',
+      sessionId: session.sessionId,
+      buffer: input.file.buffer,
+      contentType: input.file.mimetype,
+      originalName: input.file.originalname,
+    });
+
+    session.aadhaarPdfKey = uploaded.key;
+    session.aadhaarPdfFileName = uploaded.fileName;
+    session.aadhaarPdfPasswordEncrypted = encryptPdfPassword(
+      input.pdfPassword.trim()
+    );
+    session.expiresAt = sessionExpiresAt();
+    await session.save();
+
+    return {
+      sessionId: session.sessionId,
+      uploaded: true as const,
+      fileName: uploaded.fileName,
+      byteSize: uploaded.byteSize,
+    };
+  }
+
+  async uploadOfflineXml(input: {
+    sessionId: string;
+    file: Express.Multer.File;
+  }) {
+    const session = await this.getActiveSession(input.sessionId);
+    if (session.method !== SIGNUP_METHODS.OFFLINE) {
+      throw badRequest('XML upload is only for offline KYC signup');
+    }
+    if (!session.aadhaarPdfKey) {
+      throw badRequest('Upload Aadhaar PDF before uploading XML');
+    }
+    if (
+      session.status !== SIGNUP_STATUS.AADHAAR_CAPTURED &&
+      session.status !== SIGNUP_STATUS.DOCS_UPLOADED &&
+      session.status !== SIGNUP_STATUS.VERIFIED
+    ) {
+      throw badRequest('Capture Aadhaar before uploading XML');
+    }
+
+    const uploaded = await kycMediaService.uploadBuffer({
+      kind: 'xml',
+      role: 'agent',
+      sessionId: session.sessionId,
+      buffer: input.file.buffer,
+      contentType: input.file.mimetype,
+      originalName: input.file.originalname,
+    });
+
+    session.aadhaarXmlKey = uploaded.key;
+    session.aadhaarXmlFileName = uploaded.fileName;
+    session.status = SIGNUP_STATUS.DOCS_UPLOADED;
+    session.expiresAt = sessionExpiresAt();
+    await session.save();
+
+    return {
+      sessionId: session.sessionId,
+      uploaded: true as const,
+      fileName: uploaded.fileName,
+      byteSize: uploaded.byteSize,
+    };
+  }
+
+  async confirmOfflineDocs(sessionId: string) {
+    const session = await this.getActiveSession(sessionId);
+    if (session.method !== SIGNUP_METHODS.OFFLINE) {
+      throw badRequest('Confirm docs is only for offline KYC signup');
+    }
+    if (
+      session.status !== SIGNUP_STATUS.DOCS_UPLOADED &&
+      session.status !== SIGNUP_STATUS.VERIFIED
+    ) {
+      throw badRequest('Upload PDF and XML before confirming documents');
+    }
+    if (
+      !session.phone ||
+      !session.aadhaarFingerprint ||
+      !session.aadhaarPdfKey ||
+      !session.aadhaarXmlKey
+    ) {
+      throw badRequest('Offline KYC documents are incomplete');
+    }
+
+    const last4 = session.aadhaarLast4 || '0000';
+    session.verifiedProfile = await profileFromOfflineXmlKey(
+      session.aadhaarXmlKey,
+      last4
+    );
+    session.status = SIGNUP_STATUS.VERIFIED;
+    session.expiresAt = sessionExpiresAt();
+    await session.save();
+
+    return {
+      sessionId: session.sessionId,
+      status: session.status,
+      aadhaarLast4: session.aadhaarLast4,
+      profile: formatSealedProfile(session.verifiedProfile),
+    };
+  }
+
   async completeRegistration(
     input: CompleteRegistrationInput,
     meta: TokenPairMeta = {}
   ) {
-    const session = await this.getActiveSession(input.sessionId);
-
+    const session = await AgentSignupSession.findOne({
+      sessionId: input.sessionId,
+    }).select('+aadhaarPdfPasswordEncrypted');
+    if (!session) {
+      throw notFound('Signup session not found');
+    }
+    if (
+      session.status === SIGNUP_STATUS.EXPIRED ||
+      session.expiresAt.getTime() < Date.now()
+    ) {
+      session.status = SIGNUP_STATUS.EXPIRED;
+      await session.save();
+      throw unauthorized('Signup session has expired. Start again.');
+    }
+    if (session.status === SIGNUP_STATUS.COMPLETED) {
+      throw conflict('Signup session already completed');
+    }
     if (session.status !== SIGNUP_STATUS.VERIFIED) {
       throw badRequest(
         'Complete Aadhaar verification before finishing registration'
@@ -417,10 +708,24 @@ export class AgentSignupService {
       throw badRequest('Verified Aadhaar profile is missing on this session');
     }
 
-    const phone = normalizePhone(input.phone);
+    const isOffline = session.method === SIGNUP_METHODS.OFFLINE;
+    if (isOffline) {
+      if (!session.aadhaarPdfKey || !session.aadhaarXmlKey) {
+        throw badRequest('Offline KYC documents are missing on this session');
+      }
+    }
+
+    const phone = normalizePhone(
+      isOffline && session.phone ? session.phone : input.phone
+    );
     if (!isValidIndianPhone(phone)) {
       throw badRequest('Enter a valid 10-digit Indian mobile number');
     }
+
+    const countryCode =
+      isOffline && session.countryCode
+        ? session.countryCode
+        : input.countryCode;
 
     await this.assertNoExistingAgentByFingerprint(session.aadhaarFingerprint);
     await this.assertNoExistingAgentByPhone(phone);
@@ -435,21 +740,24 @@ export class AgentSignupService {
     const verificationMethod =
       session.method === SIGNUP_METHODS.DIGILOCKER
         ? VERIFICATION_METHODS.DIGILOCKER
-        : VERIFICATION_METHODS.MANUAL;
+        : session.method === SIGNUP_METHODS.OFFLINE
+          ? VERIFICATION_METHODS.OFFLINE
+          : VERIFICATION_METHODS.MANUAL;
 
     let user;
     try {
       user = await User.create({
         name: profile.fullName,
-        countryCode: input.countryCode,
+        countryCode,
         phone,
         aadhaarFingerprint: session.aadhaarFingerprint,
         role: USER_ROLES.AGENT,
         permissions: [...AGENT_DEFAULT],
-        status: USER_STATUS.ACTIVE,
+        status: isOffline ? USER_STATUS.INACTIVE : USER_STATUS.ACTIVE,
+        statusReason: isOffline ? 'Pending offline KYC review' : null,
         createdBy: null,
-        gender: profile.gender,
-        dateOfBirth: profile.dateOfBirth,
+        gender: profile.gender || null,
+        dateOfBirth: profile.dateOfBirth || null,
         aadhaarAddress: { ...profile.aadhaarAddress },
         currentAddress: input.currentAddress
           ? {
@@ -462,9 +770,17 @@ export class AgentSignupService {
           : null,
         aadhaarLast4: profile.aadhaarLast4,
         aadhaarEncrypted: session.aadhaarEncrypted ?? null,
-        aadhaarVerifiedAt: new Date(),
+        aadhaarVerifiedAt: isOffline ? null : new Date(),
         verificationMethod,
-        lastLoginAt: new Date(),
+        kycReviewStatus: isOffline ? KYC_REVIEW_STATUS.PENDING : null,
+        aadhaarPdfKey: isOffline ? session.aadhaarPdfKey : null,
+        aadhaarXmlKey: isOffline ? session.aadhaarXmlKey : null,
+        aadhaarPdfPasswordEncrypted: isOffline
+          ? session.aadhaarPdfPasswordEncrypted ?? null
+          : null,
+        aadhaarPdfFileName: isOffline ? session.aadhaarPdfFileName : null,
+        aadhaarXmlFileName: isOffline ? session.aadhaarXmlFileName : null,
+        lastLoginAt: isOffline ? null : new Date(),
       });
     } catch (err: unknown) {
       if (
@@ -483,6 +799,7 @@ export class AgentSignupService {
     session.status = SIGNUP_STATUS.COMPLETED;
     session.completedUserId = user._id;
     session.aadhaarEncrypted = null;
+    session.aadhaarPdfPasswordEncrypted = null;
     await session.save();
 
     try {
@@ -499,6 +816,31 @@ export class AgentSignupService {
       console.error('Failed to create agent signup invoice', err);
     }
 
+    if (isOffline) {
+      return {
+        accessToken: null,
+        refreshToken: null,
+        tokenType: 'Bearer' as const,
+        expiresIn: 0,
+        refreshExpiresIn: 0,
+        pendingKycReview: true as const,
+        user: {
+          id: user._id.toString(),
+          name: user.name,
+          phone: user.phone,
+          countryCode: user.countryCode,
+          role: user.role,
+          status: user.status,
+          aadhaarLast4: user.aadhaarLast4,
+          verificationMethod: user.verificationMethod,
+          kycReviewStatus: user.kycReviewStatus,
+        },
+        redirectTo: null,
+        message:
+          'Registration received. Your account will activate after KYC verification.',
+      };
+    }
+
     const tokens = await tokenService.issueTokenPair(user, meta);
 
     return {
@@ -507,6 +849,7 @@ export class AgentSignupService {
       tokenType: tokens.tokenType,
       expiresIn: tokens.expiresIn,
       refreshExpiresIn: tokens.refreshExpiresIn,
+      pendingKycReview: false as const,
       user: {
         ...tokens.user,
         gender: user.gender,

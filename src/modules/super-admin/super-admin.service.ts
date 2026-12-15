@@ -132,11 +132,14 @@ function formatAddress(
 function isAadhaarVerified(user: {
   aadhaarVerifiedAt?: Date | null;
   verificationMethod?: string | null;
+  kycReviewStatus?: string | null;
 }): boolean {
   return Boolean(
     user.aadhaarVerifiedAt ||
       user.verificationMethod === 'admin_provisioned' ||
-      user.verificationMethod === 'digilocker'
+      user.verificationMethod === 'digilocker' ||
+      (user.verificationMethod === 'offline' &&
+        user.kycReviewStatus === 'approved')
   );
 }
 

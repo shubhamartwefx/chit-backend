@@ -4,6 +4,8 @@ import { User } from './user.model';
 export type CachedAccountStatus = {
   status: UserStatus;
   statusReason: string | null;
+  verificationMethod?: string | null;
+  kycReviewStatus?: string | null;
 };
 
 type CacheEntry = {
@@ -48,7 +50,7 @@ export async function getAccountStatus(
   if (hit) cache.delete(userId);
 
   const account = await User.findById(userId)
-    .select('status statusReason')
+    .select('status statusReason verificationMethod kycReviewStatus')
     .lean();
 
   if (!account) {
@@ -59,6 +61,11 @@ export async function getAccountStatus(
   const value: CachedAccountStatus = {
     status: account.status as UserStatus,
     statusReason: account.statusReason ?? null,
+    verificationMethod:
+      (account as { verificationMethod?: string | null }).verificationMethod ??
+      null,
+    kycReviewStatus:
+      (account as { kycReviewStatus?: string | null }).kycReviewStatus ?? null,
   };
 
   cache.set(userId, { value, expiresAt: now + TTL_MS });

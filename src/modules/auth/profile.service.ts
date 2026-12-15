@@ -120,6 +120,9 @@ export class ProfileService {
           'aadhaarLast4',
           'aadhaarAddress',
           'currentAddress',
+          'verificationMethod',
+          'kycReviewStatus',
+          'kycRejectReason',
           'nominees',
           'preferences',
         ].join(' ')
@@ -130,6 +133,17 @@ export class ProfileService {
     }
 
     const nominees = await this.resolveNominees(user);
+    const verificationMethod =
+      (user as { verificationMethod?: string | null }).verificationMethod ?? null;
+    const kycReviewStatus =
+      (user as { kycReviewStatus?: string | null }).kycReviewStatus ?? null;
+    const kycRejectReason =
+      (user as { kycRejectReason?: string | null }).kycRejectReason ?? null;
+    const signupPaymentDone =
+      verificationMethod === 'offline' &&
+      (kycReviewStatus === 'pending' ||
+        kycReviewStatus === 'rejected' ||
+        kycReviewStatus === 'approved');
 
     const id = user._id.toString();
     return {
@@ -154,9 +168,16 @@ export class ProfileService {
       aadhaarLast4: user.aadhaarLast4 ?? null,
       aadhaarAddress: user.aadhaarAddress ?? null,
       currentAddress: user.currentAddress ?? null,
+      verificationMethod,
+      kycReviewStatus,
+      kycRejectReason,
+      signupPaymentDone,
       nominees,
       preferences: normalizePreferences(user.preferences),
-      redirectTo: ROLE_DASHBOARD_PATH[user.role],
+      redirectTo:
+        verificationMethod === 'offline' && kycReviewStatus === 'rejected'
+          ? `/auth/kyc-resubmit?role=${toClientRole(user.role)}`
+          : ROLE_DASHBOARD_PATH[user.role],
       ...(user.role === USER_ROLES.SUPER_ADMIN
         ? { tier: resolveSuperAdminTier(user.permissions) }
         : {}),

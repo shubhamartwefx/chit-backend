@@ -48,6 +48,11 @@ import {
 import { listOperatorReportsQuerySchema } from '../operator-bidders/operator-bidder.validation';
 import { sensitiveDataController } from '../sensitive-data/sensitive-data.controller';
 import { revealSensitiveFieldSchema } from '../sensitive-data/sensitive-data.validation';
+import { kycReviewController } from '../kyc-review/kyc-review.controller';
+import {
+  kycPendingListQuerySchema,
+  kycRejectBodySchema,
+} from '../kyc-review/kyc-review.validation';
 import { transactionController } from '../transactions/transaction.controller';
 import { listTransactionsQuerySchema } from '../transactions/transaction.validation';
 import { reportsController } from '../reports/reports.controller';
@@ -315,6 +320,45 @@ router.post(
   validate(userIdParamsSchema, 'params'),
   validate(userStatusActionSchema),
   (req, res, next) => superAdminController.unblockUser(req, res, next)
+);
+
+router.get(
+  '/kyc/pending',
+  authorizeIf(canListPlatformUsers),
+  validate(kycPendingListQuerySchema, 'query'),
+  (req, res, next) =>
+    kycReviewController.listPendingSuperAdmin(req, res, next)
+);
+
+router.get(
+  '/kyc/rejected',
+  authorizeIf(canListPlatformUsers),
+  validate(kycPendingListQuerySchema, 'query'),
+  (req, res, next) =>
+    kycReviewController.listRejectedSuperAdmin(req, res, next)
+);
+
+router.get(
+  '/users/:userId/kyc/documents',
+  authorizeIf(canListPlatformUsers),
+  validate(userIdParamsSchema, 'params'),
+  (req, res, next) =>
+    kycReviewController.getDocumentsSuperAdmin(req, res, next)
+);
+
+router.post(
+  '/users/:userId/kyc/approve',
+  authorizeIf(canCreateBranchStoreUser),
+  validate(userIdParamsSchema, 'params'),
+  (req, res, next) => kycReviewController.approveSuperAdmin(req, res, next)
+);
+
+router.post(
+  '/users/:userId/kyc/reject',
+  authorizeIf(canCreateBranchStoreUser),
+  validate(userIdParamsSchema, 'params'),
+  validate(kycRejectBodySchema),
+  (req, res, next) => kycReviewController.rejectSuperAdmin(req, res, next)
 );
 
 router.get(

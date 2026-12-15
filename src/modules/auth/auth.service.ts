@@ -61,7 +61,7 @@ export class AuthService {
       assertAadhaarFormat(aadhaarNumber);
     }
 
-    const selectFields = `${extraSelect} role permissions status statusReason statusChangedAt statusChangedBy aadhaarFingerprint aadhaarEncrypted`;
+    const selectFields = `${extraSelect} role permissions status statusReason statusChangedAt statusChangedBy aadhaarFingerprint aadhaarEncrypted verificationMethod kycReviewStatus kycRejectReason`;
 
     let user;
     let aadhaarFingerprint: string;

@@ -50,6 +50,11 @@ import {
   listCalendarEventsQuerySchema,
   updateCalendarEventSchema,
 } from '../calendar-events/calendar-event.validation';
+import { kycReviewController } from '../kyc-review/kyc-review.controller';
+import {
+  kycRejectBodySchema,
+  kycUserIdParamsSchema,
+} from '../kyc-review/kyc-review.validation';
 
 async function requireAgentActivePlan(
   req: Request,
@@ -108,6 +113,36 @@ router.get(
   authorizePermission(PERMISSIONS.BIDDERS.READ),
   validate(operatorBidderIdParamsSchema, 'params'),
   (req, res, next) => agentController.getBidder(req, res, next)
+);
+
+router.get(
+  '/kyc/pending',
+  authorizePermission(PERMISSIONS.BIDDERS.READ),
+  (req, res, next) => kycReviewController.listPendingAgent(req, res, next)
+);
+
+router.get(
+  '/bidders/:userId/kyc/documents',
+  authorizePermission(PERMISSIONS.BIDDERS.READ),
+  validate(kycUserIdParamsSchema, 'params'),
+  (req, res, next) => kycReviewController.getDocumentsAgent(req, res, next)
+);
+
+router.post(
+  '/bidders/:userId/kyc/approve',
+  rejectIfBlocked,
+  authorizePermission(PERMISSIONS.BIDDERS.WRITE),
+  validate(kycUserIdParamsSchema, 'params'),
+  (req, res, next) => kycReviewController.approveAgent(req, res, next)
+);
+
+router.post(
+  '/bidders/:userId/kyc/reject',
+  rejectIfBlocked,
+  authorizePermission(PERMISSIONS.BIDDERS.WRITE),
+  validate(kycUserIdParamsSchema, 'params'),
+  validate(kycRejectBodySchema),
+  (req, res, next) => kycReviewController.rejectAgent(req, res, next)
 );
 
 router.get(

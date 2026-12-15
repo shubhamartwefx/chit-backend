@@ -3,6 +3,7 @@ import mongoose, { Document, Model, Schema, Types } from 'mongoose';
 export const SIGNUP_METHODS = {
   MANUAL: 'manual',
   DIGILOCKER: 'digilocker',
+  OFFLINE: 'offline',
 } as const;
 
 export type SignupMethod =
@@ -11,6 +12,10 @@ export type SignupMethod =
 export const SIGNUP_STATUS = {
   PENDING_OTP: 'pending_otp',
   DIGILOCKER_PENDING: 'digilocker_pending',
+  PENDING_PHONE_OTP: 'pending_phone_otp',
+  PHONE_VERIFIED: 'phone_verified',
+  AADHAAR_CAPTURED: 'aadhaar_captured',
+  DOCS_UPLOADED: 'docs_uploaded',
   VERIFIED: 'verified',
   COMPLETED: 'completed',
   EXPIRED: 'expired',
@@ -41,14 +46,21 @@ export interface IAgentSignupSession {
   aadhaarLast4?: string | null;
   aadhaarEncrypted?: string | null;
   maskedPhone?: string | null;
+  countryCode?: string | null;
+  phone?: string | null;
   /** UIDAI txn linking OTP request → eKYC verify. */
   aadhaarTxn?: string | null;
-  /** Mock provider only — never store OTP plaintext; UIDAI path leaves this null. */
+  /** Mock provider / phone OTP — never return plaintext OTP. */
   otpHash?: string | null;
   attempts: number;
   otpExpiresAt?: Date | null;
   digilockerState?: string | null;
   verifiedProfile?: IVerifiedAadhaarProfile | null;
+  aadhaarPdfKey?: string | null;
+  aadhaarXmlKey?: string | null;
+  aadhaarPdfPasswordEncrypted?: string | null;
+  aadhaarPdfFileName?: string | null;
+  aadhaarXmlFileName?: string | null;
   expiresAt: Date;
   completedUserId?: Types.ObjectId | null;
 }
@@ -96,12 +108,19 @@ const agentSignupSessionSchema = new Schema<IAgentSignupSessionDocument>(
     aadhaarLast4: { type: String, default: null },
     aadhaarEncrypted: { type: String, default: null },
     maskedPhone: { type: String, default: null },
+    countryCode: { type: String, default: null },
+    phone: { type: String, default: null, index: true },
     aadhaarTxn: { type: String, default: null, index: true },
     otpHash: { type: String, default: null },
     attempts: { type: Number, default: 0 },
     otpExpiresAt: { type: Date, default: null },
     digilockerState: { type: String, default: null, index: true },
     verifiedProfile: { type: verifiedProfileSchema, default: null },
+    aadhaarPdfKey: { type: String, default: null },
+    aadhaarXmlKey: { type: String, default: null },
+    aadhaarPdfPasswordEncrypted: { type: String, default: null, select: false },
+    aadhaarPdfFileName: { type: String, default: null },
+    aadhaarXmlFileName: { type: String, default: null },
     expiresAt: { type: Date, required: true },
     completedUserId: {
       type: Schema.Types.ObjectId,
