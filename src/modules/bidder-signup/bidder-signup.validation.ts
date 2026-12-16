@@ -45,6 +45,12 @@ export const offlineStartSchema = z.object({
     .min(10)
     .max(15)
     .regex(/^\d+$/, 'Phone must contain digits only'),
+  aadhaarNumber: z
+    .string()
+    .regex(/^\d{12}$/, 'Aadhaar must be exactly 12 digits'),
+  aadhaarNumberConfirm: z
+    .string()
+    .regex(/^\d{12}$/, 'Aadhaar confirm must be exactly 12 digits'),
 });
 
 export const offlineVerifyPhoneOtpSchema = z.object({

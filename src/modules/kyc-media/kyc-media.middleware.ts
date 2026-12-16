@@ -4,13 +4,14 @@ import { badRequest } from '../../common/errors';
 import {
   ALLOWED_PDF_MIME_TYPES,
   ALLOWED_XML_MIME_TYPES,
-  KYC_UPLOAD_MAX_BYTES,
+  KYC_PDF_MAX_BYTES,
+  KYC_XML_MAX_BYTES,
 } from './kyc-media.validation';
 
-function createKycUpload(allowed: readonly string[]) {
+function createKycUpload(allowed: readonly string[], maxBytes: number) {
   return multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: KYC_UPLOAD_MAX_BYTES, files: 1 },
+    limits: { fileSize: maxBytes, files: 1 },
     fileFilter: (_req, file, cb) => {
       if (!(allowed as readonly string[]).includes(file.mimetype)) {
         cb(
@@ -25,8 +26,14 @@ function createKycUpload(allowed: readonly string[]) {
   }).single('file');
 }
 
-export const uploadKycPdf = createKycUpload(ALLOWED_PDF_MIME_TYPES);
-export const uploadKycXml = createKycUpload(ALLOWED_XML_MIME_TYPES);
+export const uploadKycPdf = createKycUpload(
+  ALLOWED_PDF_MIME_TYPES,
+  KYC_PDF_MAX_BYTES
+);
+export const uploadKycXml = createKycUpload(
+  ALLOWED_XML_MIME_TYPES,
+  KYC_XML_MAX_BYTES
+);
 
 export function requireKycUploadedFile(
   req: Request,
