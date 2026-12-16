@@ -12,7 +12,7 @@ import {
   ALLOWED_PDF_MIME_TYPES,
   ALLOWED_XML_MIME_TYPES,
   KYC_S3_PREFIX,
-  KYC_UPLOAD_MAX_BYTES,
+  kycMaxBytesForKind,
   KycDocKind,
   KycSignupRole,
 } from './kyc-media.validation';
@@ -56,8 +56,12 @@ export class KycMediaService {
       );
     }
 
-    if (buffer.byteLength > KYC_UPLOAD_MAX_BYTES) {
-      throw badRequest('File too large. Max 1MB');
+    const maxBytes = kycMaxBytesForKind(kind);
+    if (buffer.byteLength > maxBytes) {
+      const maxMb = maxBytes / (1024 * 1024);
+      throw badRequest(
+        `File too large. Max ${Number.isInteger(maxMb) ? maxMb : maxMb.toFixed(1)}MB for ${kind.toUpperCase()}`
+      );
     }
 
     if (buffer.byteLength === 0) {

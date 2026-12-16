@@ -119,7 +119,7 @@ export class AgentSignupService {
       role: USER_ROLES.AGENT,
     });
     if (existing) {
-      throw conflict('An agent account already exists for this phone number');
+      throw conflict('Agent user already registered with this number');
     }
   }
 
@@ -415,6 +415,17 @@ export class AgentSignupService {
   }
 
   async startOffline(input: OfflineStartInput) {
+    if (input.aadhaarNumber !== input.aadhaarNumberConfirm) {
+      throw badRequest('Aadhaar number and confirmation do not match');
+    }
+    if (!isValidAadhaar(input.aadhaarNumber)) {
+      throw badRequest('Enter a valid 12-digit Aadhaar number');
+    }
+
+    const aadhaar = normalizeAadhaar(input.aadhaarNumber);
+    const aadhaarFingerprint = fingerprintAadhaar(aadhaar, env.JWT_SECRET);
+    await this.assertNoExistingAgentByFingerprint(aadhaarFingerprint);
+
     const phone = normalizePhone(input.phone);
     if (!isValidIndianPhone(phone)) {
       throw badRequest('Enter a valid 10-digit Indian mobile number');
@@ -422,6 +433,7 @@ export class AgentSignupService {
     await this.assertNoExistingAgentByPhone(phone);
 
     const countryCode = input.countryCode?.trim() || '+91';
+    const last4 = aadhaar.slice(-4);
     const challenge = await issuePhoneOtp({ phone, countryCode });
     const sessionId = newSessionId();
     const masked = maskPhone(phone);
@@ -433,6 +445,10 @@ export class AgentSignupService {
       countryCode,
       phone,
       maskedPhone: masked,
+      aadhaarFingerprint,
+      aadhaarLast4: last4,
+      aadhaarEncrypted: encryptAadhaar(aadhaar),
+      verifiedProfile: offlinePlaceholderProfile(last4),
       otpHash: challenge.otpHash,
       attempts: 0,
       otpExpiresAt: challenge.expiresAt,
@@ -442,6 +458,7 @@ export class AgentSignupService {
     return {
       sessionId,
       maskedPhone: masked,
+      aadhaarLast4: last4,
       expiresInMinutes: env.OTP_EXPIRY_MINUTES,
       message: 'OTP sent to mobile number',
       ...(challenge.mockOtpHint ? { mockOtpHint: challenge.mockOtpHint } : {}),
@@ -563,11 +580,15 @@ export class AgentSignupService {
       throw badRequest('PDF upload is only for offline KYC signup');
     }
     if (
+      session.status !== SIGNUP_STATUS.PHONE_VERIFIED &&
       session.status !== SIGNUP_STATUS.AADHAAR_CAPTURED &&
       session.status !== SIGNUP_STATUS.DOCS_UPLOADED &&
       session.status !== SIGNUP_STATUS.VERIFIED
     ) {
-      throw badRequest('Capture Aadhaar before uploading PDF');
+      throw badRequest('Verify phone OTP before uploading PDF');
+    }
+    if (!session.aadhaarFingerprint) {
+      throw badRequest('Aadhaar is missing on this signup session');
     }
     if (!input.pdfPassword?.trim()) {
       throw badRequest('PDF password is required');
@@ -610,11 +631,15 @@ export class AgentSignupService {
       throw badRequest('Upload Aadhaar PDF before uploading XML');
     }
     if (
+      session.status !== SIGNUP_STATUS.PHONE_VERIFIED &&
       session.status !== SIGNUP_STATUS.AADHAAR_CAPTURED &&
       session.status !== SIGNUP_STATUS.DOCS_UPLOADED &&
       session.status !== SIGNUP_STATUS.VERIFIED
     ) {
-      throw badRequest('Capture Aadhaar before uploading XML');
+      throw badRequest('Verify phone OTP before uploading XML');
+    }
+    if (!session.aadhaarFingerprint) {
+      throw badRequest('Aadhaar is missing on this signup session');
     }
 
     const uploaded = await kycMediaService.uploadBuffer({
