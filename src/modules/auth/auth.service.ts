@@ -61,7 +61,7 @@ export class AuthService {
       assertAadhaarFormat(aadhaarNumber);
     }
 
-    const selectFields = `${extraSelect} role permissions status statusReason statusChangedAt statusChangedBy aadhaarFingerprint aadhaarEncrypted verificationMethod kycReviewStatus kycRejectReason`;
+    const selectFields = `${extraSelect} role permissions status statusReason statusChangedAt statusChangedBy aadhaarFingerprint aadhaarEncrypted verificationMethod kycReviewStatus kycRejectReason totpEnabled`;
 
     let user;
     let aadhaarFingerprint: string;
@@ -136,10 +136,12 @@ export class AuthService {
       input.aadhaarNumber
     );
 
+    // Explicit SMS fallback when authenticator is unavailable (agent / super-admin only).
     const preferOtp =
       Boolean(input.preferOtp) &&
       (role === USER_ROLES.SUPER_ADMIN || role === USER_ROLES.AGENT);
 
+    // Default for 2FA accounts: phone identifies user; TOTP verifies (no SMS).
     if (usesTotpLogin(user) && !preferOtp) {
       return {
         message: 'Enter the code from your authenticator app',

@@ -343,6 +343,46 @@ async function countActiveChitsBySubscription(
   return new Map(rows.map((row) => [row._id.toString(), row.count]));
 }
 
+/**
+ * Legacy / admin-created active chits may have no `subscriptionId`, so quota
+ * showed 0 used while the dashboard listed them. Attach orphans to active
+ * plans that still have room (soonest expiry first).
+ */
+async function adoptOrphanActiveChits(
+  agentId: Types.ObjectId | string,
+  actives: IAgentSubscriptionDocument[]
+): Promise<void> {
+  if (!actives.length) return;
+  const agentObjectId = new Types.ObjectId(String(agentId));
+  const orphans = await Chit.find({
+    agentId: agentObjectId,
+    status: CHIT_STATUS.ACTIVE,
+    $or: [{ subscriptionId: null }, { subscriptionId: { $exists: false } }],
+  })
+    .select('_id')
+    .sort({ createdAt: 1 })
+    .lean();
+  if (!orphans.length) return;
+
+  const usedBySub = await countActiveChitsBySubscription(agentId);
+  let orphanIdx = 0;
+  for (const sub of actives) {
+    let remaining = Math.max(
+      0,
+      (sub.totalChits ?? 0) - (usedBySub.get(sub._id.toString()) ?? 0)
+    );
+    while (remaining > 0 && orphanIdx < orphans.length) {
+      await Chit.updateOne(
+        { _id: orphans[orphanIdx]._id },
+        { $set: { subscriptionId: sub._id } }
+      );
+      orphanIdx += 1;
+      remaining -= 1;
+    }
+    if (orphanIdx >= orphans.length) break;
+  }
+}
+
 async function loadSubscriber(userId: string, role: UserRole): Promise<IUserDocument> {
   const user = await User.findById(userId);
   if (!user || user.role !== role) throw notFound('User not found');
@@ -578,10 +618,18 @@ export class AgentSubscriptionService {
       await restoreLockedChits(userId, sub);
     }
 
-    const [plans, usedBySub, lockedPlans] = await Promise.all([
+    // Link chits created before subscriptionId tracking so used quota is real.
+    await adoptOrphanActiveChits(userId, actives);
+
+    const [plans, usedBySub, lockedPlans, orphanCount] = await Promise.all([
       loadPlans(audience),
       countActiveChitsBySubscription(userId),
       listLockedChitGroups(userId),
+      Chit.countDocuments({
+        agentId: userId,
+        status: CHIT_STATUS.ACTIVE,
+        $or: [{ subscriptionId: null }, { subscriptionId: { $exists: false } }],
+      }),
     ]);
 
     const activePlans = actives.map((sub) => {
@@ -598,7 +646,9 @@ export class AgentSubscriptionService {
       .map((p) => ({ ...p, chitsAtRisk: p.usedChits }));
 
     const totalChits = activePlans.reduce((sum, p) => sum + p.totalChits, 0);
-    const usedChits = activePlans.reduce((sum, p) => sum + p.usedChits, 0);
+    // Include any orphans that still could not fit into plan quota.
+    const usedChits =
+      activePlans.reduce((sum, p) => sum + p.usedChits, 0) + orphanCount;
     const remainingChits = Math.max(0, totalChits - usedChits);
 
     // `active` keeps the single-plan shape: the most recently bought plan.
@@ -695,10 +745,9 @@ export class AgentSubscriptionService {
     if (!tracksChitQuota) return { subscriptionId: null };
 
     if (allowMultiple) {
-      const [actives, usedBySub] = await Promise.all([
-        findActiveAll(agentId, audience),
-        countActiveChitsBySubscription(agentId),
-      ]);
+      const actives = await findActiveAll(agentId, audience);
+      await adoptOrphanActiveChits(agentId, actives);
+      const usedBySub = await countActiveChitsBySubscription(agentId);
       // Soonest-expiring plan that still has a free slot gets the chit.
       const target = actives.find(
         (sub) => (usedBySub.get(sub._id.toString()) ?? 0) < (sub.totalChits ?? 0)

@@ -55,6 +55,12 @@ import {
   kycRejectBodySchema,
   kycUserIdParamsSchema,
 } from '../kyc-review/kyc-review.validation';
+import { agentBackupController } from '../agent-backups';
+import {
+  agentBackupIdParamsSchema,
+  createAgentBackupSchema,
+  listAgentBackupsQuerySchema,
+} from '../agent-backups/agent-backup.validation';
 
 async function requireAgentActivePlan(
   req: Request,
@@ -291,6 +297,58 @@ router.delete(
   authorizePermission(PERMISSIONS.CHITS.WRITE),
   validate(calendarEventIdParamsSchema, 'params'),
   (req, res, next) => calendarEventController.remove(req, res, next)
+);
+
+router.get(
+  '/backups',
+  authorizePermission(PERMISSIONS.CHITS.READ),
+  validate(listAgentBackupsQuerySchema, 'query'),
+  (req, res, next) => agentBackupController.list(req, res, next)
+);
+
+router.post(
+  '/backups',
+  rejectIfBlocked,
+  authorizePermission(PERMISSIONS.CHITS.WRITE),
+  validate(createAgentBackupSchema),
+  (req, res, next) => agentBackupController.create(req, res, next)
+);
+
+router.get(
+  '/backups/:id',
+  authorizePermission(PERMISSIONS.CHITS.READ),
+  validate(agentBackupIdParamsSchema, 'params'),
+  (req, res, next) => agentBackupController.getById(req, res, next)
+);
+
+router.get(
+  '/backups/:id/download.zip',
+  authorizePermission(PERMISSIONS.CHITS.READ),
+  validate(agentBackupIdParamsSchema, 'params'),
+  (req, res, next) => agentBackupController.downloadZip(req, res, next)
+);
+
+router.get(
+  '/backups/:id/download.pdf',
+  authorizePermission(PERMISSIONS.CHITS.READ),
+  validate(agentBackupIdParamsSchema, 'params'),
+  (req, res, next) => agentBackupController.downloadPdf(req, res, next)
+);
+
+router.post(
+  '/backups/:id/restore',
+  rejectIfBlocked,
+  authorizePermission(PERMISSIONS.CHITS.WRITE),
+  validate(agentBackupIdParamsSchema, 'params'),
+  (req, res, next) => agentBackupController.restore(req, res, next)
+);
+
+router.delete(
+  '/backups/:id',
+  rejectIfBlocked,
+  authorizePermission(PERMISSIONS.CHITS.WRITE),
+  validate(agentBackupIdParamsSchema, 'params'),
+  (req, res, next) => agentBackupController.remove(req, res, next)
 );
 
 export default router;

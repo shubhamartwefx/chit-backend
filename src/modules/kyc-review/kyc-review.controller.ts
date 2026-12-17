@@ -17,7 +17,10 @@ export class KycReviewController {
   ) {
     try {
       const query = req.query as unknown as KycPendingListQueryInput;
-      const data = await kycReviewService.listPending({ role: query.role });
+      const data = await kycReviewService.listPending({
+        role: query.role,
+        q: query.q,
+      });
       sendSuccess(res, data, 'Pending KYC users');
     } catch (err) {
       next(err);
@@ -31,7 +34,10 @@ export class KycReviewController {
   ) {
     try {
       const query = req.query as unknown as KycPendingListQueryInput;
-      const data = await kycReviewService.listRejected({ role: query.role });
+      const data = await kycReviewService.listRejected({
+        role: query.role,
+        q: query.q,
+      });
       sendSuccess(res, data, 'Rejected KYC users');
     } catch (err) {
       next(err);
