@@ -8,6 +8,7 @@ const objectIdSchema = z
 const chitTypeSchema = z.enum([
   CHIT_TYPES.AGENT_CHIT,
   CHIT_TYPES.AUCTION_CHIT,
+  CHIT_TYPES.CUSTOM_CHIT,
 ]);
 
 const MAX_TICKETS_PER_BIDDER = 5;

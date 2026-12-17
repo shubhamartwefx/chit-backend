@@ -3,6 +3,7 @@ import mongoose, { Document, Model, Schema, Types } from 'mongoose';
 export const CHIT_TYPES = {
   AGENT_CHIT: 'agent_chit',
   AUCTION_CHIT: 'auction_chit',
+  CUSTOM_CHIT: 'custom_chit',
 } as const;
 
 export type ChitType = (typeof CHIT_TYPES)[keyof typeof CHIT_TYPES];

@@ -117,12 +117,35 @@ async function resolveOwnedChit(actor: JwtPayload, chitId: string) {
     throw badRequest('Invalid chitId');
   }
   const chit = await Chit.findOne(buildScopedChitByIdFilter(actor, chitId)).select(
-    '_id chitCode amountInLakhs status agentId collectionDayOfMonth collectionTime'
+    '_id chitCode amountInLakhs status agentId collectionDayOfMonth collectionTime startDate endDate totalMonths'
   );
   if (!chit || chit.status === CHIT_STATUS.DELETED) {
     throw notFound('Chit not found');
   }
   return chit;
+}
+
+function monthKey(d: Date): string {
+  return `${d.getFullYear()}-${d.getMonth()}`;
+}
+
+/** Inclusive month iterator from `from` through `to` (year/month only). */
+function* eachMonth(
+  from: Date,
+  to: Date
+): Generator<{ year: number; month: number }> {
+  let year = from.getFullYear();
+  let month = from.getMonth();
+  const endYear = to.getFullYear();
+  const endMonth = to.getMonth();
+  while (year < endYear || (year === endYear && month <= endMonth)) {
+    yield { year, month };
+    month += 1;
+    if (month > 11) {
+      month = 0;
+      year += 1;
+    }
+  }
 }
 
 function ownerFilter(actor: JwtPayload) {
@@ -153,32 +176,172 @@ async function syncChitSchedule(chit: IChitDocument, start: Date) {
 }
 
 /**
- * Apply the new day-of-month + time to every active calendar event for this chit
- * (past and future months), and set end to same-day end-of-slot.
+ * Materialize one collection event per month from the chit's start month through
+ * its end month, using the template day-of-month + time. Updates existing rows,
+ * creates missing months, and soft-deletes duplicates / out-of-range events.
  */
-async function syncAllEventsForChit(
+async function ensureMonthlyEventsForChit(
   actor: JwtPayload,
-  chitId: Types.ObjectId,
+  chit: IChitDocument,
   templateStart: Date,
-  title: string
-) {
+  title: string,
+  color?: string
+): Promise<ICalendarEventDocument | null> {
   const dayOfMonth = clampCollectionDay(templateStart.getDate());
-  const events = await CalendarEvent.find({
+  const chitStart = new Date(chit.startDate);
+  const chitEnd = new Date(chit.endDate);
+  if (Number.isNaN(chitStart.getTime()) || Number.isNaN(chitEnd.getTime())) {
+    throw badRequest('Chit start/end dates are invalid');
+  }
+  if (chitEnd.getTime() < chitStart.getTime()) {
+    throw badRequest('Chit end date must be after start date');
+  }
+
+  const rangeFrom = new Date(chitStart.getFullYear(), chitStart.getMonth(), 1);
+  const rangeTo = new Date(chitEnd.getFullYear(), chitEnd.getMonth(), 1);
+
+  const existing = await CalendarEvent.find({
     ...ownerFilter(actor),
-    chitId,
+    chitId: chit._id,
   });
 
-  for (const event of events) {
-    const nextStart = applyScheduleToMonth(event.start, templateStart, dayOfMonth);
-    event.start = nextStart;
-    event.end = endOfSlotSameDay(nextStart);
-    event.title = title;
-    await event.save();
+  const byMonth = new Map<string, ICalendarEventDocument[]>();
+  for (const event of existing) {
+    const key = monthKey(event.start);
+    const list = byMonth.get(key) ?? [];
+    list.push(event);
+    byMonth.set(key, list);
   }
+
+  const desiredKeys = new Set<string>();
+  let templateMonthEvent: ICalendarEventDocument | null = null;
+  const templateKey = monthKey(templateStart);
+  const ownerId = new Types.ObjectId(actor.sub);
+
+  for (const { year, month } of eachMonth(rangeFrom, rangeTo)) {
+    const key = `${year}-${month}`;
+    desiredKeys.add(key);
+    const base = new Date(year, month, 1);
+    const nextStart = applyScheduleToMonth(base, templateStart, dayOfMonth);
+
+    // Skip slots after the chit deadline (e.g. day 25 when endDate is day 10).
+    if (nextStart.getTime() > chitEnd.getTime()) {
+      const leftovers = byMonth.get(key) ?? [];
+      for (const event of leftovers) {
+        event.status = CALENDAR_EVENT_STATUS.DELETED;
+        await event.save();
+      }
+      continue;
+    }
+
+    const list = byMonth.get(key) ?? [];
+    let primary: ICalendarEventDocument;
+
+    if (list.length === 0) {
+      primary = await CalendarEvent.create({
+        ownerType: CALENDAR_EVENT_OWNER_TYPES.AGENT,
+        ownerId,
+        chitId: chit._id,
+        title,
+        start: nextStart,
+        end: endOfSlotSameDay(nextStart),
+        color: color ?? '#60a5fa',
+        status: CALENDAR_EVENT_STATUS.ACTIVE,
+        createdBy: ownerId,
+      });
+    } else {
+      const [first, ...dupes] = list;
+      primary = first;
+      primary.start = nextStart;
+      primary.end = endOfSlotSameDay(nextStart);
+      primary.title = title;
+      if (color) primary.color = color;
+      await primary.save();
+      for (const dupe of dupes) {
+        dupe.status = CALENDAR_EVENT_STATUS.DELETED;
+        await dupe.save();
+      }
+    }
+
+    if (key === templateKey) {
+      templateMonthEvent = primary;
+    }
+  }
+
+  // Soft-delete any leftover events outside the chit month range.
+  for (const [key, list] of byMonth) {
+    if (desiredKeys.has(key)) continue;
+    for (const event of list) {
+      event.status = CALENDAR_EVENT_STATUS.DELETED;
+      await event.save();
+    }
+  }
+
+  if (templateMonthEvent) return templateMonthEvent;
+
+  // Template month was outside the chit window — return the earliest slot.
+  return CalendarEvent.findOne({
+    ...ownerFilter(actor),
+    chitId: chit._id,
+  }).sort({ start: 1 });
 }
 
 export class CalendarEventService {
+  /**
+   * If a chit already has calendar events but fewer than its month span,
+   * expand them through the chit end date (covers older single-month rows).
+   */
+  private async backfillIncompleteSchedules(actor: JwtPayload): Promise<void> {
+    const chitIds = await CalendarEvent.distinct('chitId', ownerFilter(actor));
+    for (const chitId of chitIds) {
+      const chit = await Chit.findById(chitId).select(
+        '_id chitCode amountInLakhs status startDate endDate totalMonths collectionDayOfMonth collectionTime'
+      );
+      if (!chit || chit.status === CHIT_STATUS.DELETED) continue;
+      const chitStart = new Date(chit.startDate);
+      const chitEnd = new Date(chit.endDate);
+      if (Number.isNaN(chitStart.getTime()) || Number.isNaN(chitEnd.getTime())) {
+        continue;
+      }
+
+      const sample = await CalendarEvent.findOne({
+        ...ownerFilter(actor),
+        chitId: chit._id,
+      }).sort({ start: 1 });
+      if (!sample) continue;
+
+      const dayOfMonth = clampCollectionDay(sample.start.getDate());
+      const rangeFrom = new Date(chitStart.getFullYear(), chitStart.getMonth(), 1);
+      const rangeTo = new Date(chitEnd.getFullYear(), chitEnd.getMonth(), 1);
+      let expectedSlots = 0;
+      for (const { year, month } of eachMonth(rangeFrom, rangeTo)) {
+        const nextStart = applyScheduleToMonth(
+          new Date(year, month, 1),
+          sample.start,
+          dayOfMonth
+        );
+        if (nextStart.getTime() <= chitEnd.getTime()) expectedSlots += 1;
+      }
+
+      const activeCount = await CalendarEvent.countDocuments({
+        ...ownerFilter(actor),
+        chitId: chit._id,
+      });
+      if (activeCount >= expectedSlots) continue;
+
+      await ensureMonthlyEventsForChit(
+        actor,
+        chit,
+        sample.start,
+        sample.title,
+        sample.color
+      );
+    }
+  }
+
   async list(actor: JwtPayload, query: ListCalendarEventsQueryInput) {
+    await this.backfillIncompleteSchedules(actor);
+
     const filter: Record<string, unknown> = { ...ownerFilter(actor) };
 
     if (query.from || query.to) {
@@ -224,24 +387,22 @@ export class CalendarEventService {
         chit._id.toString()
       );
 
-    const doc = await CalendarEvent.create({
-      ownerType: CALENDAR_EVENT_OWNER_TYPES.AGENT,
-      ownerId: new Types.ObjectId(actor.sub),
-      chitId: chit._id,
-      title,
-      start,
-      end: endOfSlotSameDay(start),
-      color: input.color,
-      status: CALENDAR_EVENT_STATUS.ACTIVE,
-      createdBy: new Types.ObjectId(actor.sub),
-    });
-
     await syncChitSchedule(chit, start);
-    await syncAllEventsForChit(actor, chit._id, start, title);
+    const created = await ensureMonthlyEventsForChit(
+      actor,
+      chit,
+      start,
+      title,
+      input.color
+    );
+    if (!created) {
+      throw badRequest(
+        'Could not place a collection event within this chit date range'
+      );
+    }
 
-    const refreshed = await loadOwnedActive(actor, doc._id.toString());
-    await refreshed.populate('chitId', 'chitCode amountInLakhs');
-    return toDto(refreshed as EventWithChit);
+    await created.populate('chitId', 'chitCode amountInLakhs');
+    return toDto(created as EventWithChit);
   }
 
   async update(
@@ -262,8 +423,6 @@ export class CalendarEventService {
       input.start !== undefined ||
       input.chitId !== undefined;
 
-    if (input.color !== undefined) doc.color = input.color;
-
     const title =
       (input.title !== undefined ? input.title.trim() : '') ||
       derivedEventTitle(
@@ -272,20 +431,32 @@ export class CalendarEventService {
         chit._id.toString()
       );
 
-    doc.start = nextStart;
-    doc.end = endOfSlotSameDay(nextStart);
-    doc.title = title;
+    const color =
+      input.color !== undefined ? input.color : doc.color;
 
-    if (doc.end.getTime() <= doc.start.getTime()) {
+    if (endOfSlotSameDay(nextStart).getTime() <= nextStart.getTime()) {
       throw badRequest('end must be after start');
     }
 
-    await doc.save();
-
-    if (scheduleChanged || input.title !== undefined) {
+    // Re-materialize every month through chit completion whenever schedule,
+    // title, color, or linked chit changes — so next months stay in sync.
+    if (scheduleChanged || input.title !== undefined || input.color !== undefined) {
       await syncChitSchedule(chit, nextStart);
-      await syncAllEventsForChit(actor, chit._id, nextStart, title);
+      const primary = await ensureMonthlyEventsForChit(
+        actor,
+        chit,
+        nextStart,
+        title,
+        color
+      );
+      const returnId = primary?._id.toString() ?? id;
+      const refreshed = await loadOwnedActive(actor, returnId);
+      await refreshed.populate('chitId', 'chitCode amountInLakhs');
+      return toDto(refreshed as EventWithChit);
     }
+
+    doc.title = title;
+    await doc.save();
 
     const refreshed = await loadOwnedActive(actor, id);
     await refreshed.populate('chitId', 'chitCode amountInLakhs');
