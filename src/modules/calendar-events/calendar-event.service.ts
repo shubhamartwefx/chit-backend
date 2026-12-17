@@ -72,12 +72,12 @@ function derivedEventTitle(
   amountInLakhs: number | undefined,
   fallbackId: string
 ): string {
-  const code = (chitCode || '').trim() || fallbackId.slice(-6);
+  const displayId = formatChitDisplayId(chitCode, fallbackId);
   const amount =
     amountInLakhs != null && !Number.isNaN(amountInLakhs)
       ? `${amountInLakhs}L`
       : 'Chit';
-  return `${code} — ${amount}`;
+  return `${displayId} · ${amount}`;
 }
 
 function toDto(doc: EventWithChit) {
@@ -175,6 +175,14 @@ async function syncChitSchedule(chit: IChitDocument, start: Date) {
   await chit.save();
 }
 
+type EnsureMonthlyOptions = {
+  /**
+   * When true (list backfill), do not recreate months the user already soft-deleted.
+   * Create/update rematerialize with this false so a new schedule can replace an old one.
+   */
+  skipDeletedMonths?: boolean;
+};
+
 /**
  * Materialize one collection event per month from the chit's start month through
  * its end month, using the template day-of-month + time. Updates existing rows,
@@ -185,7 +193,8 @@ async function ensureMonthlyEventsForChit(
   chit: IChitDocument,
   templateStart: Date,
   title: string,
-  color?: string
+  color?: string,
+  opts?: EnsureMonthlyOptions
 ): Promise<ICalendarEventDocument | null> {
   const dayOfMonth = clampCollectionDay(templateStart.getDate());
   const chitStart = new Date(chit.startDate);
@@ -213,6 +222,19 @@ async function ensureMonthlyEventsForChit(
     byMonth.set(key, list);
   }
 
+  const deletedMonthKeys = new Set<string>();
+  if (opts?.skipDeletedMonths) {
+    const deleted = await CalendarEvent.find({
+      ownerType: CALENDAR_EVENT_OWNER_TYPES.AGENT,
+      ownerId: new Types.ObjectId(actor.sub),
+      chitId: chit._id,
+      status: CALENDAR_EVENT_STATUS.DELETED,
+    }).select('start');
+    for (const row of deleted) {
+      deletedMonthKeys.add(monthKey(row.start));
+    }
+  }
+
   const desiredKeys = new Set<string>();
   let templateMonthEvent: ICalendarEventDocument | null = null;
   const templateKey = monthKey(templateStart);
@@ -235,6 +257,16 @@ async function ensureMonthlyEventsForChit(
     }
 
     const list = byMonth.get(key) ?? [];
+
+    // Honour intentional deletes during list backfill.
+    if (
+      opts?.skipDeletedMonths &&
+      list.length === 0 &&
+      deletedMonthKeys.has(key)
+    ) {
+      continue;
+    }
+
     let primary: ICalendarEventDocument;
 
     if (list.length === 0) {
@@ -334,7 +366,8 @@ export class CalendarEventService {
         chit,
         sample.start,
         sample.title,
-        sample.color
+        sample.color,
+        { skipDeletedMonths: true }
       );
     }
   }
@@ -465,8 +498,24 @@ export class CalendarEventService {
 
   async remove(actor: JwtPayload, id: string) {
     const doc = await loadOwnedActive(actor, id);
-    doc.status = CALENDAR_EVENT_STATUS.DELETED;
-    await doc.save();
+    const chitId = doc.chitId;
+
+    // Soft-delete the whole monthly series for this chit. Deleting one month
+    // alone was undone by list backfill recreating missing slots.
+    await CalendarEvent.updateMany(
+      {
+        ...ownerFilter(actor),
+        chitId,
+      },
+      { $set: { status: CALENDAR_EVENT_STATUS.DELETED } }
+    );
+
+    // Clear SIP schedule on the chit so it no longer looks "scheduled".
+    await Chit.updateOne(
+      { _id: chitId },
+      { $set: { collectionDayOfMonth: null, collectionTime: null } }
+    );
+
     return { id: doc._id.toString(), deleted: true };
   }
 }

@@ -13,12 +13,19 @@ import {
   User,
   VERIFICATION_METHODS,
 } from '../users/user.model';
+import { decryptAadhaar } from '../../common/sensitive-data';
 import { kycMediaService } from '../kyc-media';
 import {
   decryptPdfPassword,
   isOfflinePlaceholderProfile,
   profileFromOfflineXmlKey,
 } from '../offline-signup/offline-signup.helpers';
+
+function formatAadhaarDisplay(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length !== 12) return raw;
+  return `${digits.slice(0, 4)} ${digits.slice(4, 8)} ${digits.slice(8)}`;
+}
 
 function toUserDto(user: {
   _id: Types.ObjectId;
@@ -59,7 +66,7 @@ function toUserDto(user: {
 export class KycReviewService {
   private async listByReviewStatus(
     reviewStatus: (typeof KYC_REVIEW_STATUS)[keyof typeof KYC_REVIEW_STATUS],
-    input?: { role?: 'agent' | 'bidder' }
+    input?: { role?: 'agent' | 'bidder'; q?: string }
   ) {
     const filter: Record<string, unknown> = {
       verificationMethod: VERIFICATION_METHODS.OFFLINE,
@@ -72,26 +79,51 @@ export class KycReviewService {
       filter.role = USER_ROLES.BIDDER;
     }
 
+    const digits = (input?.q || '').replace(/\D/g, '');
+    if (digits) {
+      const or: Record<string, unknown>[] = [];
+      // Phone may be stored with or without spaces; match digit sequence
+      or.push({ phone: { $regex: digits } });
+      if (digits.length >= 4) {
+        or.push({ aadhaarLast4: digits.slice(-4) });
+      }
+      filter.$or = or;
+    }
+
+    // Oldest request first; newest / recently resubmitted last (FIFO queue)
     const users = await User.find(filter)
-      .sort({ updatedAt: -1 })
+      .sort({ updatedAt: 1, createdAt: 1 })
       .limit(200)
       .select(
-        'name phone countryCode role status statusReason aadhaarLast4 verificationMethod kycReviewStatus kycReviewedAt kycReviewedByRole kycRejectReason aadhaarPdfFileName aadhaarXmlFileName createdAt'
+        '+aadhaarEncrypted name phone countryCode role status statusReason aadhaarLast4 verificationMethod kycReviewStatus kycReviewedAt kycReviewedByRole kycRejectReason aadhaarPdfFileName aadhaarXmlFileName createdAt'
       );
 
     return {
-      items: users.map((u) => ({
-        ...toUserDto(u),
-        createdAt: u.createdAt.toISOString(),
-      })),
+      items: users.map((u) => {
+        let aadhaarNumber: string | null = null;
+        if (u.aadhaarEncrypted) {
+          try {
+            aadhaarNumber = formatAadhaarDisplay(
+              decryptAadhaar(u.aadhaarEncrypted)
+            );
+          } catch {
+            aadhaarNumber = null;
+          }
+        }
+        return {
+          ...toUserDto(u),
+          aadhaarNumber,
+          createdAt: u.createdAt.toISOString(),
+        };
+      }),
     };
   }
 
-  async listPending(input?: { role?: 'agent' | 'bidder' }) {
+  async listPending(input?: { role?: 'agent' | 'bidder'; q?: string }) {
     return this.listByReviewStatus(KYC_REVIEW_STATUS.PENDING, input);
   }
 
-  async listRejected(input?: { role?: 'agent' | 'bidder' }) {
+  async listRejected(input?: { role?: 'agent' | 'bidder'; q?: string }) {
     return this.listByReviewStatus(KYC_REVIEW_STATUS.REJECTED, input);
   }
 
@@ -101,7 +133,7 @@ export class KycReviewService {
     }
 
     const user = await User.findById(userId).select(
-      '+aadhaarPdfPasswordEncrypted name phone countryCode role status gender dateOfBirth aadhaarAddress aadhaarLast4 verificationMethod kycReviewStatus aadhaarPdfKey aadhaarXmlKey aadhaarPdfFileName aadhaarXmlFileName'
+      '+aadhaarPdfPasswordEncrypted +aadhaarEncrypted name phone countryCode role status gender dateOfBirth aadhaarAddress aadhaarLast4 verificationMethod kycReviewStatus aadhaarPdfKey aadhaarXmlKey aadhaarPdfFileName aadhaarXmlFileName'
     );
     if (!user) throw notFound('User not found');
     if (opts?.bidderOnly && user.role !== USER_ROLES.BIDDER) {
@@ -151,8 +183,21 @@ export class KycReviewService {
       }
     }
 
+    // Full Aadhaar for KYC review UI (masked by default + eye toggle). Audit later.
+    let aadhaarNumber: string | null = null;
+    if (user.aadhaarEncrypted) {
+      try {
+        aadhaarNumber = formatAadhaarDisplay(decryptAadhaar(user.aadhaarEncrypted));
+      } catch {
+        aadhaarNumber = null;
+      }
+    }
+
     return {
-      user: toUserDto(user),
+      user: {
+        ...toUserDto(user),
+        aadhaarNumber,
+      },
       documents: {
         pdf: {
           fileName: user.aadhaarPdfFileName ?? 'aadhaar.pdf',

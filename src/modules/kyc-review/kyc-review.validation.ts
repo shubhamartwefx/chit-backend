@@ -10,6 +10,8 @@ export const kycRejectBodySchema = z.object({
 
 export const kycPendingListQuerySchema = z.object({
   role: z.enum(['agent', 'bidder']).optional(),
+  /** Phone digits and/or Aadhaar (last 4 or full 12) */
+  q: z.string().trim().max(32).optional(),
 });
 
 export type KycRejectBodyInput = z.infer<typeof kycRejectBodySchema>;
