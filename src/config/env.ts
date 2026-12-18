@@ -24,6 +24,8 @@ const envSchema = z.object({
   /** Login SMS OTP: `mock` (console) or `2factor` (2factor.in). */
   SMS_PROVIDER: z.enum(['mock', '2factor']).default('mock'),
   MOCK_OTP: z.string().length(6).default('123456'),
+  /** Fixed 6-digit OTP used exclusively for `isDemo` accounts (skips SMS delivery). */
+  DEMO_OTP: z.string().regex(/^\d{6}$/).default('123456'),
   OTP_EXPIRY_MINUTES: z.coerce.number().default(5),
   OTP_MAX_ATTEMPTS: z.coerce.number().default(5),
   TWOFACTOR_API_KEY: z.string().optional().default(''),

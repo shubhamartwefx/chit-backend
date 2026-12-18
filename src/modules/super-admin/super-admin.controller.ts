@@ -7,7 +7,9 @@ import {
   CreateAgentInput,
   CreateBidderInput,
   CreateBranchStoreInput,
+  CreateDemoUserInput,
   CreateStaffInput,
+  ListDemoUsersQueryInput,
   ListUsersQueryInput,
   PlatformSearchQueryInput,
   UpdateStaffInput,
@@ -341,6 +343,41 @@ export class SuperAdminController {
         req.body as UserStatusActionInput
       );
       sendSuccessWithKey(res, data, 'OK', API_MESSAGES.USER_UNBLOCKED);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async listDemoUsers(req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await superAdminService.listDemoUsers(
+        req.query as ListDemoUsersQueryInput
+      );
+      sendSuccessWithKey(res, data, 'OK');
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async createDemoUser(req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await superAdminService.createDemoUser(
+        req.user!.sub,
+        req.body as CreateDemoUserInput
+      );
+      sendSuccessWithKey(res, data, 'CREATED', 'Demo user created');
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async deleteDemoUser(req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await superAdminService.deleteDemoUser(
+        req.user!.sub,
+        req.params.userId
+      );
+      sendSuccessWithKey(res, data, 'OK', 'Demo user deleted');
     } catch (err) {
       next(err);
     }

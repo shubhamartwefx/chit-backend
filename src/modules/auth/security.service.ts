@@ -220,7 +220,7 @@ export class SecurityService {
    */
   async requestDisableOtp(userId: string) {
     const user = await User.findById(userId).select(
-      'role phone countryCode aadhaarFingerprint totpEnabled'
+      'role phone countryCode aadhaarFingerprint totpEnabled isDemo'
     );
     if (!user) throw unauthorized('User not found');
     if (!isTwoFaAllowedForRole(user.role)) {
@@ -231,19 +231,21 @@ export class SecurityService {
     }
 
     const phone = user.phone;
+    const isDemo = Boolean(user.isDemo);
     const { expiresInMinutes } = await otpService.createAndSend({
       phone,
       countryCode: user.countryCode || '+91',
       aadhaarFingerprint: user.aadhaarFingerprint,
       role: user.role,
       userId: user._id,
+      isDemo,
     });
 
     return {
       maskedPhone: `${'*'.repeat(6)}${phone.slice(-4)}`,
       expiresInMinutes,
-      ...(otpService.isMock && env.NODE_ENV === 'development'
-        ? { mockOtpHint: env.MOCK_OTP }
+      ...(env.NODE_ENV === 'development' && (otpService.isMock || isDemo)
+        ? { mockOtpHint: isDemo ? env.DEMO_OTP : env.MOCK_OTP }
         : {}),
     };
   }

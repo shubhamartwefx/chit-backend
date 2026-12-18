@@ -61,7 +61,7 @@ export class AuthService {
       assertAadhaarFormat(aadhaarNumber);
     }
 
-    const selectFields = `${extraSelect} role permissions status statusReason statusChangedAt statusChangedBy aadhaarFingerprint aadhaarEncrypted verificationMethod kycReviewStatus kycRejectReason totpEnabled`;
+    const selectFields = `${extraSelect} role permissions status isDemo statusReason statusChangedAt statusChangedBy aadhaarFingerprint aadhaarEncrypted verificationMethod kycReviewStatus kycRejectReason totpEnabled`;
 
     let user;
     let aadhaarFingerprint: string;
@@ -152,12 +152,14 @@ export class AuthService {
       };
     }
 
+    const isDemo = Boolean(user.isDemo);
     const { expiresInMinutes } = await otpService.createAndSend({
       phone,
       countryCode: input.countryCode,
       aadhaarFingerprint,
       role,
       userId: user._id,
+      isDemo,
     });
 
     return {
@@ -167,8 +169,8 @@ export class AuthService {
       expiresInMinutes,
       maskedPhone: `${'*'.repeat(6)}${phone.slice(-4)}`,
       role,
-      ...(otpService.isMock && env.NODE_ENV === 'development'
-        ? { mockOtpHint: env.MOCK_OTP }
+      ...(env.NODE_ENV === 'development' && (otpService.isMock || isDemo)
+        ? { mockOtpHint: isDemo ? env.DEMO_OTP : env.MOCK_OTP }
         : {}),
     };
   }

@@ -54,6 +54,7 @@ function formatBidder(
     role: UserRole;
     permissions: string[];
     status: string;
+    isDemo?: boolean;
     statusReason?: string | null;
     createdBy?: { toString(): string } | null;
     createdAt: Date;
@@ -95,6 +96,7 @@ function formatBidder(
     role: user.role,
     permissions: user.permissions,
     status: user.status,
+    isDemo: Boolean(user.isDemo),
     statusReason: user.statusReason ?? null,
     statusChangedAt: user.statusChangedAt ?? null,
     statusChangedBy: user.statusChangedBy?.toString() ?? null,
