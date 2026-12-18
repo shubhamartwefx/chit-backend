@@ -20,7 +20,9 @@ import {
   createAgentSchema,
   createBidderSchema,
   createBranchStoreSchema,
+  createDemoUserSchema,
   createStaffSchema,
+  listDemoUsersQuerySchema,
   listUsersQuerySchema,
   resourceIdParamsSchema,
   platformSearchQuerySchema,
@@ -320,6 +322,27 @@ router.post(
   validate(userIdParamsSchema, 'params'),
   validate(userStatusActionSchema),
   (req, res, next) => superAdminController.unblockUser(req, res, next)
+);
+
+router.get(
+  '/demo-users',
+  authorizeIf(canListPlatformUsers),
+  validate(listDemoUsersQuerySchema, 'query'),
+  (req, res, next) => superAdminController.listDemoUsers(req, res, next)
+);
+
+router.post(
+  '/demo-users',
+  authorizeIf(canCreateBranchStoreUser),
+  validate(createDemoUserSchema),
+  (req, res, next) => superAdminController.createDemoUser(req, res, next)
+);
+
+router.delete(
+  '/demo-users/:userId',
+  authorizeIf(canCreateBranchStoreUser),
+  validate(userIdParamsSchema, 'params'),
+  (req, res, next) => superAdminController.deleteDemoUser(req, res, next)
 );
 
 router.get(

@@ -104,6 +104,7 @@ export interface IUser {
   role: UserRole;
   permissions: string[];
   status: UserStatus;
+  isDemo?: boolean;
   statusReason?: string | null;
   statusChangedAt?: Date | null;
   statusChangedBy?: Types.ObjectId | null;
@@ -218,6 +219,7 @@ const userSchema = new Schema<IUserDocument>(
       enum: Object.values(USER_STATUS),
       default: USER_STATUS.ACTIVE,
     },
+    isDemo: { type: Boolean, default: false, index: true },
     statusReason: { type: String, default: null, trim: true },
     statusChangedAt: { type: Date, default: null },
     statusChangedBy: {
