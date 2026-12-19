@@ -60,6 +60,30 @@ function findUidData(parsed: Record<string, unknown>): Record<string, unknown> |
 }
 
 /**
+ * Base64 JPEG from the `<Pht>` element of an Aadhaar offline XML, or null when
+ * absent/unreadable. Display-only: callers must not persist or log it.
+ */
+export function extractEkycPhotoBase64(kycXml: string): string | null {
+  try {
+    const uidData = findUidData(parseXml(kycXml));
+    if (!uidData) return null;
+    const raw = uidData.Pht ?? uidData.pht ?? uidData.PHT;
+    const text =
+      typeof raw === 'string'
+        ? raw
+        : asRecord(raw) && typeof asRecord(raw)?.['#text'] === 'string'
+          ? (asRecord(raw)?.['#text'] as string)
+          : '';
+    const cleaned = text.replace(/\s+/g, '');
+    return /^[A-Za-z0-9+/=]+$/.test(cleaned) && cleaned.length > 0
+      ? cleaned
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Map UIDAI eKYC XML (plain or already decrypted) to sealed profile shape.
  */
 export function mapEkycXmlToProfile(
