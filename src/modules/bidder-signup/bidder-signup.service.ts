@@ -52,6 +52,7 @@ import {
   issuePhoneOtp,
   maskPhone,
   offlinePlaceholderProfile,
+  photoFromOfflineXmlKey,
   profileFromOfflineXmlKey,
   verifyPhoneOtpHash,
 } from '../offline-signup/offline-signup.helpers';
@@ -701,6 +702,8 @@ export class BidderSignupService {
       status: session.status,
       aadhaarLast4: session.aadhaarLast4,
       profile: formatSealedProfile(session.verifiedProfile),
+      // Display-only preview photo from the XML <Pht>; not persisted or logged.
+      photoBase64: await photoFromOfflineXmlKey(session.aadhaarXmlKey),
     };
   }
 

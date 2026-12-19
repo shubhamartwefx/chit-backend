@@ -52,6 +52,7 @@ import {
   issuePhoneOtp,
   maskPhone,
   offlinePlaceholderProfile,
+  photoFromOfflineXmlKey,
   profileFromOfflineXmlKey,
   verifyPhoneOtpHash,
 } from '../offline-signup/offline-signup.helpers';
@@ -699,6 +700,7 @@ export class AgentSignupService {
       status: session.status,
       aadhaarLast4: session.aadhaarLast4,
       profile: formatSealedProfile(session.verifiedProfile),
+      photoBase64: await photoFromOfflineXmlKey(session.aadhaarXmlKey),
     };
   }
 

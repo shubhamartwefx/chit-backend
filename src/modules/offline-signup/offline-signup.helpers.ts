@@ -7,7 +7,10 @@ import {
 import { AppError, badRequest } from '../../common/errors';
 import { env } from '../../config/env';
 import { kycMediaService } from '../kyc-media';
-import { mapEkycXmlToProfile } from '../kyc-providers/uidai/uidai-kyc-map';
+import {
+  extractEkycPhotoBase64,
+  mapEkycXmlToProfile,
+} from '../kyc-providers/uidai/uidai-kyc-map';
 import type { IVerifiedAadhaarProfile } from '../kyc-providers/types';
 import { createOtpProvider } from '../otp/otp.service';
 
@@ -80,6 +83,17 @@ export async function profileFromOfflineXmlKey(
     throw badRequest(
       'Could not read name/address from Aadhaar XML. Upload a valid Offline eAadhaar XML.'
     );
+  }
+}
+
+/** Display-only photo from the uploaded XML; never throws, never stored. */
+export async function photoFromOfflineXmlKey(
+  xmlKey: string
+): Promise<string | null> {
+  try {
+    return extractEkycPhotoBase64(await kycMediaService.getObjectUtf8(xmlKey));
+  } catch {
+    return null;
   }
 }
 
