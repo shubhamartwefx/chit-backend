@@ -17,6 +17,7 @@ import {
   USER_ROLES,
   UserRole,
 } from '../../config/roles';
+import { disconnectSession, disconnectUser } from '../../realtime/io';
 import { JwtPayload } from '../../types/express';
 import { User, IUserDocument } from '../users/user.model';
 import {
@@ -247,6 +248,7 @@ export class TokenService {
       },
       { $set: { revokedAt: new Date() } }
     );
+    disconnectSession(sid);
   }
 
   async revokeAllSessionsForUser(userId: string): Promise<number> {
@@ -257,6 +259,7 @@ export class TokenService {
       },
       { $set: { revokedAt: new Date() } }
     );
+    disconnectUser(userId);
     return result.modifiedCount;
   }
 

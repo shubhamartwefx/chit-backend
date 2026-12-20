@@ -15,6 +15,7 @@ import {
   NotificationType,
   UserNotification,
 } from './notification.model';
+import { notificationEvents } from './notification.events';
 import {
   CreateNotificationInput,
   ListCampaignsQuery,
@@ -130,14 +131,42 @@ function toCampaignDto(doc: INotificationCampaignDocument) {
 function toInboxDto(doc: IUserNotificationDocument) {
   return {
     id: doc._id.toString(),
+    campaignId: doc.campaignId.toString(),
     title: doc.title,
     message: doc.message,
     time: formatRelativeTime(doc.createdAt),
+    createdAt: doc.createdAt.toISOString(),
     read: Boolean(doc.readAt),
     type: doc.type,
     mediaUrl: doc.mediaUrl ?? undefined,
     link: doc.link ?? undefined,
   };
+}
+
+/** Unread counts for many users in one aggregation (users with 0 are included). */
+async function unreadCountsFor(userIds: Types.ObjectId[]): Promise<Map<string, number>> {
+  const counts = new Map<string, number>(userIds.map((id) => [id.toString(), 0]));
+  if (userIds.length === 0) return counts;
+  const rows = await UserNotification.aggregate<{ _id: Types.ObjectId; count: number }>([
+    { $match: { userId: { $in: userIds }, clearedAt: null, readAt: null } },
+    { $group: { _id: '$userId', count: { $sum: 1 } } },
+  ]);
+  for (const row of rows) counts.set(row._id.toString(), row.count);
+  return counts;
+}
+
+async function emitUnreadCounts(userIds: Types.ObjectId[]): Promise<void> {
+  const counts = await unreadCountsFor(userIds);
+  for (const [userId, count] of counts) {
+    notificationEvents.emitUnreadCount(userId, count);
+  }
+}
+
+/** Realtime fan-out must never fail the REST mutation that triggered it. */
+function runRealtime(task: () => Promise<void> | void): void {
+  void Promise.resolve()
+    .then(task)
+    .catch((err) => console.warn('[notifications] realtime emit failed', err));
 }
 
 async function loadCampaign(id: string): Promise<INotificationCampaignDocument> {
@@ -188,6 +217,7 @@ export class NotificationService {
       ...resolveAudienceFilter(input.users),
     }).select('_id');
 
+    let inserted: IUserNotificationDocument[] = [];
     if (recipients.length > 0) {
       const rows = recipients.map((user) => ({
         userId: user._id,
@@ -203,13 +233,29 @@ export class NotificationService {
         createdAt: sentAt,
         updatedAt: sentAt,
       }));
-      await UserNotification.insertMany(rows, { ordered: false });
+      inserted = (await UserNotification.insertMany(rows, {
+        ordered: false,
+      })) as unknown as IUserNotificationDocument[];
     }
 
-    return {
+    const dto = {
       ...toCampaignDto(campaign),
       recipientCount: recipients.length,
     };
+
+    runRealtime(async () => {
+      for (const row of inserted) {
+        notificationEvents.emitNew(row.userId.toString(), toInboxDto(row));
+      }
+      await emitUnreadCounts(inserted.map((row) => row.userId));
+      notificationEvents.emitCampaignChanged({
+        action: 'created',
+        audienceRole: campaign.audienceRole,
+        campaign: dto,
+      });
+    });
+
+    return dto;
   }
 
   async update(id: string, input: UpdateNotificationInput) {
@@ -236,7 +282,15 @@ export class NotificationService {
 
     await campaign.save();
     // Metadata-only update — no re-fan-out of inbox rows.
-    return toCampaignDto(campaign);
+    const dto = toCampaignDto(campaign);
+    runRealtime(() =>
+      notificationEvents.emitCampaignChanged({
+        action: 'updated',
+        audienceRole: campaign.audienceRole,
+        campaign: dto,
+      })
+    );
+    return dto;
   }
 
   async remove(id: string) {
@@ -245,12 +299,31 @@ export class NotificationService {
     campaign.deletedAt = now;
     await campaign.save();
 
+    const affectedUserIds = (await UserNotification.distinct('userId', {
+      campaignId: campaign._id,
+      clearedAt: null,
+    })) as Types.ObjectId[];
+
     await UserNotification.updateMany(
       { campaignId: campaign._id, clearedAt: null },
       { $set: { clearedAt: now } }
     );
 
-    return { id: campaign._id.toString(), deleted: true };
+    const campaignId = campaign._id.toString();
+    runRealtime(async () => {
+      notificationEvents.emitRemoved(
+        affectedUserIds.map((uid) => uid.toString()),
+        campaignId
+      );
+      await emitUnreadCounts(affectedUserIds);
+      notificationEvents.emitCampaignChanged({
+        action: 'deleted',
+        audienceRole: campaign.audienceRole,
+        campaign: { id: campaignId },
+      });
+    });
+
+    return { id: campaignId, deleted: true };
   }
 
   async listInbox(userId: string, query: ListInboxQuery) {
@@ -296,6 +369,11 @@ export class NotificationService {
     if (!doc.readAt) {
       doc.readAt = new Date();
       await doc.save();
+      const id = doc._id.toString();
+      runRealtime(async () => {
+        notificationEvents.emitRead(userId, id);
+        await emitUnreadCounts([new Types.ObjectId(userId)]);
+      });
     }
     return toInboxDto(doc);
   }
@@ -309,6 +387,10 @@ export class NotificationService {
       { userId: new Types.ObjectId(userId), clearedAt: null },
       { $set: { clearedAt: now } }
     );
+    runRealtime(() => {
+      notificationEvents.emitCleared(userId);
+      notificationEvents.emitUnreadCount(userId, 0);
+    });
     return { cleared: result.modifiedCount };
   }
 }
