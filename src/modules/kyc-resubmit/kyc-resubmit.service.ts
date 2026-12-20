@@ -21,7 +21,7 @@ export class KycResubmitService {
   private async loadRejectedUser(userId: string, role: KycSignupRole) {
     if (!Types.ObjectId.isValid(userId)) throw notFound('User not found');
     const user = await User.findById(userId).select(
-      '+aadhaarPdfPasswordEncrypted role status verificationMethod kycReviewStatus aadhaarPdfKey aadhaarXmlKey aadhaarPdfFileName aadhaarXmlFileName'
+      '+aadhaarPdfPasswordEncrypted role status verificationMethod kycReviewStatus aadhaarLast4 aadhaarPdfKey aadhaarXmlKey aadhaarPdfFileName aadhaarXmlFileName'
     );
     if (!user) throw notFound('User not found');
     if (user.role !== roleSlugToDb(role)) {
@@ -92,6 +92,15 @@ export class KycResubmitService {
       originalName: input.file.originalname,
     });
 
+    const aadhaarLast4 = user.aadhaarLast4 || '0000';
+    let profile;
+    try {
+      profile = await profileFromOfflineXmlKey(uploaded.key, aadhaarLast4);
+    } catch (err) {
+      await kycMediaService.deleteObjectQuiet(uploaded.key);
+      throw err;
+    }
+
     user.aadhaarXmlKey = uploaded.key;
     user.aadhaarXmlFileName = uploaded.fileName;
     await user.save();
@@ -101,6 +110,8 @@ export class KycResubmitService {
       uploaded: true as const,
       fileName: uploaded.fileName,
       byteSize: uploaded.byteSize,
+      aadhaarLast4,
+      profile,
     };
   }
 
