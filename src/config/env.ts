@@ -21,6 +21,17 @@ const envSchema = z.object({
   JWT_ACCESS_EXPIRES_IN: z.string().default('15m'),
   JWT_REFRESH_EXPIRES_IN: z.string().default('7d'),
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
+  /**
+   * `embedded`: Socket.IO runs inside the API process (local dev, single box).
+   * `external`: the API only publishes through Redis; sockets are served by the
+   * separate `realtime-server` process.
+   */
+  REALTIME_MODE: z.enum(['embedded', 'external']).default('embedded'),
+  /** e.g. redis://:password@127.0.0.1:6379 — required for `external` mode and the realtime server. */
+  REDIS_URL: z.string().optional().default(''),
+  REALTIME_PORT: z.coerce.number().default(4100),
+  /** Bind address for the realtime server; use 127.0.0.1 when nginx runs on the same host. */
+  REALTIME_HOST: z.string().default('0.0.0.0'),
   /** Login SMS OTP: `mock` (console) or `2factor` (2factor.in). */
   SMS_PROVIDER: z.enum(['mock', '2factor']).default('mock'),
   MOCK_OTP: z.string().length(6).default('123456'),
@@ -106,6 +117,11 @@ const parsed = envSchema.safeParse(process.env);
 
 if (!parsed.success) {
   console.error('Invalid environment variables:', parsed.error.flatten().fieldErrors);
+  process.exit(1);
+}
+
+if (parsed.data.REALTIME_MODE === 'external' && !parsed.data.REDIS_URL) {
+  console.error('Invalid environment variables: REDIS_URL is required when REALTIME_MODE=external');
   process.exit(1);
 }
 

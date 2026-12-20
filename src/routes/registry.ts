@@ -10,6 +10,7 @@ import chitRoutes from '../modules/chits/chit.routes';
 import reportsRoutes from '../modules/reports/reports.routes';
 import directoryRoutes from '../modules/directory/directory.routes';
 import brandingRoutes from '../modules/branding/branding.routes';
+import notificationRoutes from '../modules/notifications/notification.routes';
 
 export interface RouteMount {
   module: string;
@@ -81,6 +82,12 @@ export function createRouteRegistry(): RouteMount[] {
       segment: 'branding',
       path: buildApiPath('branding'),
       router: brandingRoutes,
+    },
+    {
+      module: 'notifications',
+      segment: 'notifications',
+      path: buildApiPath('notifications'),
+      router: notificationRoutes,
     },
   ];
 }
