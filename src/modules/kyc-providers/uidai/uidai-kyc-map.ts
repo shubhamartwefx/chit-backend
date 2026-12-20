@@ -34,7 +34,13 @@ function formatDob(raw: string): string {
 
 function findUidData(parsed: Record<string, unknown>): Record<string, unknown> | null {
   const roots = [
-    findRoot(parsed, ['KycRes', 'Resp', 'AuthRes']),
+    findRoot(parsed, [
+      'OfflinePaperlessKyc',
+      'offlinePaperlessKyc',
+      'KycRes',
+      'Resp',
+      'AuthRes',
+    ]),
     parsed,
   ];
   for (const root of roots) {
@@ -43,13 +49,38 @@ function findUidData(parsed: Record<string, unknown>): Record<string, unknown> |
     const uidData =
       asRecord(r.UidData) ||
       asRecord(r.uidData) ||
-      asRecord(asRecord(r.KycRes)?.UidData);
+      asRecord(asRecord(r.KycRes)?.UidData) ||
+      asRecord(asRecord(r.OfflinePaperlessKyc)?.UidData);
     if (uidData) return uidData;
 
     // Nested CertificateData / Poi / Poa sometimes at top level after decrypt
     if (r.Poi || r.Poa || r.poi || r.poa) return r;
   }
   return null;
+}
+
+/**
+ * Base64 JPEG from the `<Pht>` element of an Aadhaar offline XML, or null when
+ * absent/unreadable. Display-only: callers must not persist or log it.
+ */
+export function extractEkycPhotoBase64(kycXml: string): string | null {
+  try {
+    const uidData = findUidData(parseXml(kycXml));
+    if (!uidData) return null;
+    const raw = uidData.Pht ?? uidData.pht ?? uidData.PHT;
+    const text =
+      typeof raw === 'string'
+        ? raw
+        : asRecord(raw) && typeof asRecord(raw)?.['#text'] === 'string'
+          ? (asRecord(raw)?.['#text'] as string)
+          : '';
+    const cleaned = text.replace(/\s+/g, '');
+    return /^[A-Za-z0-9+/=]+$/.test(cleaned) && cleaned.length > 0
+      ? cleaned
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -103,10 +134,16 @@ export function mapEkycXmlToProfile(
     pickString(getAttr(poi, 'dob'), poi.dob, getAttr(poi, 'dobt'))
   );
 
+  const careof = pickString(
+    getAttr(poa, 'careof'),
+    getAttr(poa, 'co'),
+    poa.careof,
+    poa.co
+  );
   const house = pickString(getAttr(poa, 'house'), poa.house);
   const street = pickString(getAttr(poa, 'street'), poa.street);
   const loc = pickString(getAttr(poa, 'loc'), poa.loc);
-  const landmark = pickString(getAttr(poa, 'lm'), poa.lm);
+  const landmark = pickString(getAttr(poa, 'lm'), getAttr(poa, 'landmark'), poa.lm);
   const vtc = pickString(getAttr(poa, 'vtc'), poa.vtc);
   const subdist = pickString(getAttr(poa, 'subdist'), poa.subdist);
   const dist = pickString(getAttr(poa, 'dist'), poa.dist);
@@ -114,7 +151,7 @@ export function mapEkycXmlToProfile(
   const pc = pickString(getAttr(poa, 'pc'), poa.pc, getAttr(poa, 'pincode'));
   const country = pickString(getAttr(poa, 'country'), poa.country, 'India');
 
-  const streetLine = [house, street, loc, landmark, vtc, subdist]
+  const streetLine = [careof, house, street, loc, landmark, vtc, subdist]
     .filter(Boolean)
     .join(', ');
 

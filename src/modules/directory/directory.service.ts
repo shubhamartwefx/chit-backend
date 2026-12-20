@@ -8,7 +8,10 @@ import {
 import { accessDenied, badRequest } from '../../common/errors';
 import { JwtPayload } from '../../types/express';
 import { USER_ROLES, UserRole } from '../../config/roles';
-import { bidderSubscriptionService } from '../agent-subscriptions';
+import {
+  agentSubscriptionService,
+  bidderSubscriptionService,
+} from '../agent-subscriptions';
 import { Chit, CHIT_STATUS } from '../chits/chit.model';
 import { operatorBidderService } from '../operator-bidders/operator-bidder.service';
 import { User } from '../users/user.model';
@@ -133,6 +136,9 @@ export class DirectoryService {
           'An active subscription is required to search or view agent details'
         );
       }
+    }
+    if (actor.role === USER_ROLES.AGENT) {
+      await agentSubscriptionService.assertHasActivePlan(actor.sub);
     }
     if (query.role && !allowed.includes(query.role)) {
       throw accessDenied(`You cannot search ${query.role}s`);

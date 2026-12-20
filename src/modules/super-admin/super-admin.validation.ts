@@ -70,6 +70,13 @@ export const listUsersQuerySchema = z.object({
 
 export type ListUsersQueryInput = z.infer<typeof listUsersQuerySchema>;
 
+export const listDemoUsersQuerySchema = z.object({
+  role: z.enum(['agent', 'bidder']).optional(),
+  q: z.string().max(80).optional(),
+});
+
+export type ListDemoUsersQueryInput = z.infer<typeof listDemoUsersQuerySchema>;
+
 const objectIdSchema = z
   .string()
   .regex(/^[a-fA-F0-9]{24}$/, 'Must be a valid MongoDB ObjectId');
@@ -91,6 +98,65 @@ export const assignBidderAgentSchema = z.object({
 });
 
 export type AssignBidderAgentInput = z.infer<typeof assignBidderAgentSchema>;
+
+export const createDemoUserSchema = z.object({
+  role: z.enum(['agent', 'bidder']),
+  name: z.string().trim().min(2).max(120),
+  countryCode: z.string().min(1).default('+91'),
+  phone: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : undefined))
+    .pipe(
+      z
+        .string()
+        .regex(
+          /^[6-9]\d{9}$/,
+          'Phone must be a valid 10-digit Indian mobile number'
+        )
+        .optional()
+    ),
+  aadhaarNumber: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : undefined))
+    .pipe(
+      z
+        .string()
+        .regex(/^\d{12}$/, 'Aadhaar must be exactly 12 digits')
+        .optional()
+    ),
+  companyName: z.string().trim().max(120).optional(),
+  agentId: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : undefined))
+    .pipe(objectIdSchema.optional()),
+  address: z
+    .object({
+      street: z.string().trim().max(300).optional(),
+      city: z.string().trim().max(100).optional(),
+      state: z.string().trim().max(100).optional(),
+      pincode: z
+        .string()
+        .trim()
+        .optional()
+        .transform((v) => (v && v.length > 0 ? v : undefined))
+        .pipe(
+          z
+            .string()
+            .regex(/^\d{6}$/, 'Pincode must be 6 digits')
+            .optional()
+        ),
+      country: z.string().trim().max(100).optional(),
+    })
+    .optional(),
+});
+
+export type CreateDemoUserInput = z.infer<typeof createDemoUserSchema>;
 
 export const updateUserProfileSchema = z
   .object({

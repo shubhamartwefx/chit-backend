@@ -17,7 +17,6 @@ import {
   type UserRole,
 } from '../../config/roles';
 import { resolveSuperAdminTier } from '../../config/rbac';
-import { Chit, CHIT_STATUS } from '../chits/chit.model';
 import { normalizePreferences } from '../user-preferences/user-preferences.service';
 import { User } from '../users/user.model';
 import type { UpdateProfileInput } from './auth.validation';
@@ -33,6 +32,13 @@ export type NomineeSummary = {
 };
 
 const OBJECT_ID_RE = /^[a-f\d]{24}$/i;
+
+/** Roles that may be linked as a nominee (super admin is excluded). */
+const NOMINEE_ELIGIBLE_ROLES: UserRole[] = [
+  USER_ROLES.AGENT,
+  USER_ROLES.BIDDER,
+  USER_ROLES.BRANCH_STORE,
+];
 
 function toNomineeSummary(user: {
   _id: { toString(): string };
@@ -55,29 +61,16 @@ function toNomineeSummary(user: {
 }
 
 export class ProfileService {
-  /** Nominee must be an active user enrolled in at least one non-deleted chit. */
-  private async filterEnrolledUserIds(userIds: string[]): Promise<string[]> {
-    if (!userIds.length) return [];
-    const objectIds = userIds
-      .filter((id) => OBJECT_ID_RE.test(id))
-      .map((id) => new Types.ObjectId(id));
-    if (!objectIds.length) return [];
-
-    const enrolled = await Chit.distinct('members.bidderId', {
-      status: { $ne: CHIT_STATUS.DELETED },
-      'members.bidderId': { $in: objectIds },
-    });
-
-    return enrolled.map((id) => id.toString());
-  }
-
-  private async assertEnrolledNomineeIds(userIds: string[]) {
-    const enrolled = await this.filterEnrolledUserIds(userIds);
-    const enrolledSet = new Set(enrolled);
-    const missing = userIds.filter((id) => !enrolledSet.has(id));
-    if (missing.length) {
+  /** Nominee must be an active agent, bidder or branch user (not super admin). */
+  private async assertEligibleNomineeRoles(userIds: string[]) {
+    const eligible = await User.find({
+      _id: { $in: userIds },
+      status: USER_STATUS.ACTIVE,
+      role: { $in: NOMINEE_ELIGIBLE_ROLES },
+    }).select('_id');
+    if (eligible.length !== userIds.length) {
       throw badRequest(
-        'Nominee must have chit-fund enrollment (be a member of an active chit)'
+        'Nominee must be an active agent, bidder or branch user'
       );
     }
   }
@@ -117,6 +110,7 @@ export class ProfileService {
           'role',
           'permissions',
           'status',
+          'isDemo',
           'statusReason',
           'lastLoginAt',
           'totpEnabled',
@@ -127,6 +121,9 @@ export class ProfileService {
           'aadhaarLast4',
           'aadhaarAddress',
           'currentAddress',
+          'verificationMethod',
+          'kycReviewStatus',
+          'kycRejectReason',
           'nominees',
           'preferences',
         ].join(' ')
@@ -137,6 +134,17 @@ export class ProfileService {
     }
 
     const nominees = await this.resolveNominees(user);
+    const verificationMethod =
+      (user as { verificationMethod?: string | null }).verificationMethod ?? null;
+    const kycReviewStatus =
+      (user as { kycReviewStatus?: string | null }).kycReviewStatus ?? null;
+    const kycRejectReason =
+      (user as { kycRejectReason?: string | null }).kycRejectReason ?? null;
+    const signupPaymentDone =
+      verificationMethod === 'offline' &&
+      (kycReviewStatus === 'pending' ||
+        kycReviewStatus === 'rejected' ||
+        kycReviewStatus === 'approved');
 
     const id = user._id.toString();
     return {
@@ -151,6 +159,7 @@ export class ProfileService {
       permissions: user.permissions,
       internalRole: user.role,
       status: user.status,
+      isDemo: Boolean(user.isDemo),
       statusReason: user.statusReason ?? null,
       lastLoginAt: user.lastLoginAt,
       totpEnabled: Boolean(user.totpEnabled),
@@ -161,9 +170,16 @@ export class ProfileService {
       aadhaarLast4: user.aadhaarLast4 ?? null,
       aadhaarAddress: user.aadhaarAddress ?? null,
       currentAddress: user.currentAddress ?? null,
+      verificationMethod,
+      kycReviewStatus,
+      kycRejectReason,
+      signupPaymentDone,
       nominees,
       preferences: normalizePreferences(user.preferences),
-      redirectTo: ROLE_DASHBOARD_PATH[user.role],
+      redirectTo:
+        verificationMethod === 'offline' && kycReviewStatus === 'rejected'
+          ? `/auth/kyc-resubmit?role=${toClientRole(user.role)}`
+          : ROLE_DASHBOARD_PATH[user.role],
       ...(user.role === USER_ROLES.SUPER_ADMIN
         ? { tier: resolveSuperAdminTier(user.permissions) }
         : {}),
@@ -208,6 +224,9 @@ export class ProfileService {
 
     if (input.nomineeUserIds !== undefined) {
       const uniqueIds = [...new Set(input.nomineeUserIds)];
+      if (uniqueIds.length === 0) {
+        throw badRequest('At least one nominee is required');
+      }
       if (uniqueIds.length > 2) {
         throw badRequest('You can link at most 2 nominees');
       }
@@ -215,28 +234,24 @@ export class ProfileService {
         throw badRequest('You cannot set yourself as a nominee');
       }
 
-      if (uniqueIds.length === 0) {
-        user.nominees = [];
-      } else {
-        const nominees = await User.find({
-          _id: { $in: uniqueIds },
-          status: USER_STATUS.ACTIVE,
-        }).select('_id');
+      const nominees = await User.find({
+        _id: { $in: uniqueIds },
+        status: USER_STATUS.ACTIVE,
+      }).select('_id');
 
-        if (nominees.length !== uniqueIds.length) {
-          throw badRequest(
-            'One or more nominees were not found or are inactive'
-          );
-        }
-
-        await this.assertEnrolledNomineeIds(uniqueIds);
-
-        const now = new Date();
-        user.nominees = uniqueIds.map((id) => ({
-          userId: nominees.find((n) => n._id.toString() === id)!._id,
-          linkedAt: now,
-        }));
+      if (nominees.length !== uniqueIds.length) {
+        throw badRequest(
+          'One or more nominees were not found or are inactive'
+        );
       }
+
+      await this.assertEligibleNomineeRoles(uniqueIds);
+
+      const now = new Date();
+      user.nominees = uniqueIds.map((id) => ({
+        userId: nominees.find((n) => n._id.toString() === id)!._id,
+        linkedAt: now,
+      }));
     }
 
     await user.save();
@@ -274,15 +289,12 @@ export class ProfileService {
       .select('name phone countryCode aadhaarLast4 role')
       .limit(10);
 
-    const candidates = users.filter((u) => u._id.toString() !== userId);
-    if (!candidates.length) return [];
-
-    const enrolledIds = new Set(
-      await this.filterEnrolledUserIds(candidates.map((u) => u._id.toString()))
-    );
-
-    return candidates
-      .filter((u) => enrolledIds.has(u._id.toString()))
+    return users
+      .filter(
+        (u) =>
+          u._id.toString() !== userId &&
+          NOMINEE_ELIGIBLE_ROLES.includes(u.role as UserRole)
+      )
       .map(toNomineeSummary);
   }
 }

@@ -75,7 +75,7 @@ export class SubscriptionPlanService {
       query.audience ?? SUBSCRIPTION_PLAN_AUDIENCES.AGENT;
     const rows = await SubscriptionPlan.find({
       audience,
-      status: { $ne: SUBSCRIPTION_PLAN_STATUS.DELETED },
+      status: SUBSCRIPTION_PLAN_STATUS.ACTIVE,
     }).sort({ sortOrder: 1, createdAt: 1 });
 
     return { items: rows.map(toDto) };

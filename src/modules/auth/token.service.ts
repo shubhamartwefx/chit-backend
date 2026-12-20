@@ -1,7 +1,10 @@
 import crypto from 'crypto';
 import jwt, { SignOptions } from 'jsonwebtoken';
 import { Types } from 'mongoose';
-import { assertAccountCanAuthenticate } from '../../common/account-status';
+import {
+  assertAccountCanAuthenticate,
+  isOfflineKycRejectedResubmit,
+} from '../../common/account-status';
 import { accessDenied, unauthorized } from '../../common/errors';
 import { env } from '../../config/env';
 import {
@@ -75,18 +78,30 @@ function newRefreshToken(): string {
 }
 
 function buildUserClaims(user: IUserDocument) {
+  const clientRole = toClientRole(user.role);
   return {
     id: user._id.toString(),
     name: user.name,
     phone: user.phone,
     countryCode: user.countryCode,
-    role: toClientRole(user.role),
+    role: clientRole,
     permissions: user.permissions,
     internalRole: user.role,
+    status: user.status,
+    verificationMethod: user.verificationMethod ?? null,
+    kycReviewStatus: user.kycReviewStatus ?? null,
+    kycRejectReason: user.kycRejectReason ?? null,
     ...(user.role === USER_ROLES.SUPER_ADMIN
       ? { tier: resolveSuperAdminTier(user.permissions) }
       : {}),
   };
+}
+
+function redirectForUser(user: IUserDocument): string {
+  if (isOfflineKycRejectedResubmit(user)) {
+    return `/auth/kyc-resubmit?role=${toClientRole(user.role)}`;
+  }
+  return ROLE_DASHBOARD_PATH[user.role];
 }
 
 function assertUserCanHoldSession(user: IUserDocument): void {
@@ -149,7 +164,7 @@ export class TokenService {
       expiresIn: accessSeconds,
       refreshExpiresIn: refreshSeconds,
       user: buildUserClaims(user),
-      redirectTo: ROLE_DASHBOARD_PATH[user.role],
+      redirectTo: redirectForUser(user),
     };
   }
 
@@ -243,6 +258,20 @@ export class TokenService {
       { $set: { revokedAt: new Date() } }
     );
     return result.modifiedCount;
+  }
+
+  /** True when the access JWT sid still maps to a non-revoked, non-expired refresh session. */
+  async isSidActive(sid: string, userId: string): Promise<boolean> {
+    if (!sid || !userId) return false;
+    const session = await RefreshSession.findOne({
+      sid,
+      userId: new Types.ObjectId(userId),
+      revokedAt: null,
+      expiresAt: { $gt: new Date() },
+    })
+      .select('_id')
+      .lean();
+    return Boolean(session);
   }
 }
 

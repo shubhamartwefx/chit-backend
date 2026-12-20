@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { NextFunction, Request, Response, Router } from 'express';
 import { PERMISSIONS, USER_ROLES } from '../../config/roles';
 import {
   authenticate,
@@ -25,7 +25,10 @@ import {
 } from '../promotion-pdfs/promotion-pdf.validation';
 import { subscriptionPlanController } from '../subscription-plans/subscription-plan.controller';
 import { listSubscriptionPlansQuerySchema } from '../subscription-plans/subscription-plan.validation';
-import { agentSubscriptionController } from '../agent-subscriptions/agent-subscription.controller';
+import {
+  agentSubscriptionController,
+  agentSubscriptionService,
+} from '../agent-subscriptions';
 import {
   confirmAgentSubscriptionSchema,
   createAgentSubscriptionOrderSchema,
@@ -47,6 +50,30 @@ import {
   listCalendarEventsQuerySchema,
   updateCalendarEventSchema,
 } from '../calendar-events/calendar-event.validation';
+import { kycReviewController } from '../kyc-review/kyc-review.controller';
+import {
+  kycRejectBodySchema,
+  kycUserIdParamsSchema,
+} from '../kyc-review/kyc-review.validation';
+import { agentBackupController } from '../agent-backups';
+import {
+  agentBackupIdParamsSchema,
+  createAgentBackupSchema,
+  listAgentBackupsQuerySchema,
+} from '../agent-backups/agent-backup.validation';
+
+async function requireAgentActivePlan(
+  req: Request,
+  _res: Response,
+  next: NextFunction
+) {
+  try {
+    await agentSubscriptionService.assertHasActivePlan(req.user!.sub);
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
 
 const router = Router();
 
@@ -92,6 +119,36 @@ router.get(
   authorizePermission(PERMISSIONS.BIDDERS.READ),
   validate(operatorBidderIdParamsSchema, 'params'),
   (req, res, next) => agentController.getBidder(req, res, next)
+);
+
+router.get(
+  '/kyc/pending',
+  authorizePermission(PERMISSIONS.BIDDERS.READ),
+  (req, res, next) => kycReviewController.listPendingAgent(req, res, next)
+);
+
+router.get(
+  '/bidders/:userId/kyc/documents',
+  authorizePermission(PERMISSIONS.BIDDERS.READ),
+  validate(kycUserIdParamsSchema, 'params'),
+  (req, res, next) => kycReviewController.getDocumentsAgent(req, res, next)
+);
+
+router.post(
+  '/bidders/:userId/kyc/approve',
+  rejectIfBlocked,
+  authorizePermission(PERMISSIONS.BIDDERS.WRITE),
+  validate(kycUserIdParamsSchema, 'params'),
+  (req, res, next) => kycReviewController.approveAgent(req, res, next)
+);
+
+router.post(
+  '/bidders/:userId/kyc/reject',
+  rejectIfBlocked,
+  authorizePermission(PERMISSIONS.BIDDERS.WRITE),
+  validate(kycUserIdParamsSchema, 'params'),
+  validate(kycRejectBodySchema),
+  (req, res, next) => kycReviewController.rejectAgent(req, res, next)
 );
 
 router.get(
@@ -190,6 +247,7 @@ router.delete(
 router.get(
   '/tutorials',
   authorizePermission(PERMISSIONS.CHITS.READ),
+  requireAgentActivePlan,
   validate(listTutorialsQuerySchema, 'query'),
   (req, res, next) => tutorialController.list(req, res, next)
 );
@@ -197,6 +255,7 @@ router.get(
 router.get(
   '/tutorials/:id',
   authorizePermission(PERMISSIONS.CHITS.READ),
+  requireAgentActivePlan,
   validate(tutorialIdParamsSchema, 'params'),
   (req, res, next) => tutorialController.getById(req, res, next)
 );
@@ -238,6 +297,58 @@ router.delete(
   authorizePermission(PERMISSIONS.CHITS.WRITE),
   validate(calendarEventIdParamsSchema, 'params'),
   (req, res, next) => calendarEventController.remove(req, res, next)
+);
+
+router.get(
+  '/backups',
+  authorizePermission(PERMISSIONS.CHITS.READ),
+  validate(listAgentBackupsQuerySchema, 'query'),
+  (req, res, next) => agentBackupController.list(req, res, next)
+);
+
+router.post(
+  '/backups',
+  rejectIfBlocked,
+  authorizePermission(PERMISSIONS.CHITS.WRITE),
+  validate(createAgentBackupSchema),
+  (req, res, next) => agentBackupController.create(req, res, next)
+);
+
+router.get(
+  '/backups/:id',
+  authorizePermission(PERMISSIONS.CHITS.READ),
+  validate(agentBackupIdParamsSchema, 'params'),
+  (req, res, next) => agentBackupController.getById(req, res, next)
+);
+
+router.get(
+  '/backups/:id/download.zip',
+  authorizePermission(PERMISSIONS.CHITS.READ),
+  validate(agentBackupIdParamsSchema, 'params'),
+  (req, res, next) => agentBackupController.downloadZip(req, res, next)
+);
+
+router.get(
+  '/backups/:id/download.pdf',
+  authorizePermission(PERMISSIONS.CHITS.READ),
+  validate(agentBackupIdParamsSchema, 'params'),
+  (req, res, next) => agentBackupController.downloadPdf(req, res, next)
+);
+
+router.post(
+  '/backups/:id/restore',
+  rejectIfBlocked,
+  authorizePermission(PERMISSIONS.CHITS.WRITE),
+  validate(agentBackupIdParamsSchema, 'params'),
+  (req, res, next) => agentBackupController.restore(req, res, next)
+);
+
+router.delete(
+  '/backups/:id',
+  rejectIfBlocked,
+  authorizePermission(PERMISSIONS.CHITS.WRITE),
+  validate(agentBackupIdParamsSchema, 'params'),
+  (req, res, next) => agentBackupController.remove(req, res, next)
 );
 
 export default router;

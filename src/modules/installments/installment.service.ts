@@ -3,6 +3,7 @@ import { badRequest, conflict, notFound } from '../../common/errors';
 import { USER_ROLES } from '../../config/roles';
 import { JwtPayload } from '../../types/express';
 import { Chit, CHIT_STATUS, IChitDocument } from '../chits/chit.model';
+import { assertChitPlanActive } from '../chits/chit-plan-lock';
 import {
   buildChitScopeFilter,
   buildScopedChitByIdFilter,
@@ -85,13 +86,18 @@ function isDuplicateKeyError(err: unknown): boolean {
   );
 }
 
+/** Loads a chit; writes (default) are rejected while the chit's plan is expired. */
 async function loadScopedChit(
   actor: JwtPayload,
-  chitId: string
+  chitId: string,
+  options: { readOnly?: boolean } = {}
 ): Promise<IChitDocument> {
   const chit = await Chit.findOne(buildScopedChitByIdFilter(actor, chitId));
   if (!chit || chit.status === CHIT_STATUS.DELETED) {
     throw notFound('Chit not found');
+  }
+  if (!options.readOnly) {
+    await assertChitPlanActive(chit, actor);
   }
   return chit;
 }
@@ -339,7 +345,7 @@ export class InstallmentService {
   }
 
   async getById(actor: JwtPayload, chitId: string, installmentId: string) {
-    const chit = await loadScopedChit(actor, chitId);
+    const chit = await loadScopedChit(actor, chitId, { readOnly: true });
     const doc = await Installment.findOne({
       _id: new Types.ObjectId(installmentId),
       chitId: chit._id,

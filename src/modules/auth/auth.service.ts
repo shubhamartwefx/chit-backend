@@ -61,17 +61,18 @@ export class AuthService {
       assertAadhaarFormat(aadhaarNumber);
     }
 
-    const selectFields = `${extraSelect} role permissions status statusReason statusChangedAt statusChangedBy aadhaarFingerprint aadhaarEncrypted`;
+    const selectFields = `${extraSelect} role permissions status isDemo statusReason statusChangedAt statusChangedBy aadhaarFingerprint aadhaarEncrypted verificationMethod kycReviewStatus kycRejectReason totpEnabled`;
 
     let user;
     let aadhaarFingerprint: string;
 
+    const unregisteredMessage =
+      'This email ID or phone number is not registered or valid. Please Register First';
+
     if (allowPhoneOnly) {
       user = await User.findOne({ phone, role }).select(selectFields);
       if (!user?.aadhaarFingerprint) {
-        throw accessDenied(
-          'Invalid credentials for this login portal, or account does not exist for this role'
-        );
+        throw accessDenied(unregisteredMessage);
       }
       aadhaarFingerprint = user.aadhaarFingerprint;
     } else {
@@ -87,9 +88,7 @@ export class AuthService {
     }
 
     if (!user) {
-      throw accessDenied(
-        'Invalid credentials for this login portal, or account does not exist for this role'
-      );
+      throw accessDenied(unregisteredMessage);
     }
 
     assertAccountCanAuthenticate(user);
@@ -137,9 +136,12 @@ export class AuthService {
       input.aadhaarNumber
     );
 
+    // Explicit SMS fallback when authenticator is unavailable (agent / super-admin only).
     const preferOtp =
-      Boolean(input.preferOtp) && role === USER_ROLES.SUPER_ADMIN;
+      Boolean(input.preferOtp) &&
+      (role === USER_ROLES.SUPER_ADMIN || role === USER_ROLES.AGENT);
 
+    // Default for 2FA accounts: phone identifies user; TOTP verifies (no SMS).
     if (usesTotpLogin(user) && !preferOtp) {
       return {
         message: 'Enter the code from your authenticator app',
@@ -150,12 +152,14 @@ export class AuthService {
       };
     }
 
+    const isDemo = Boolean(user.isDemo);
     const { expiresInMinutes } = await otpService.createAndSend({
       phone,
       countryCode: input.countryCode,
       aadhaarFingerprint,
       role,
       userId: user._id,
+      isDemo,
     });
 
     return {
@@ -165,8 +169,8 @@ export class AuthService {
       expiresInMinutes,
       maskedPhone: `${'*'.repeat(6)}${phone.slice(-4)}`,
       role,
-      ...(otpService.isMock && env.NODE_ENV === 'development'
-        ? { mockOtpHint: env.MOCK_OTP }
+      ...(env.NODE_ENV === 'development' && (otpService.isMock || isDemo)
+        ? { mockOtpHint: isDemo ? env.DEMO_OTP : env.MOCK_OTP }
         : {}),
     };
   }
@@ -184,7 +188,8 @@ export class AuthService {
     );
 
     const preferOtp =
-      Boolean(input.preferOtp) && role === USER_ROLES.SUPER_ADMIN;
+      Boolean(input.preferOtp) &&
+      (role === USER_ROLES.SUPER_ADMIN || role === USER_ROLES.AGENT);
 
     if (usesTotpLogin(user) && !preferOtp) {
       throw badRequest(
@@ -197,13 +202,8 @@ export class AuthService {
     user.lastLoginAt = new Date();
     await user.save();
 
-    // Super Admin + Bidder: one active login family — revoke other devices.
-    if (
-      user.role === USER_ROLES.SUPER_ADMIN ||
-      user.role === USER_ROLES.BIDDER
-    ) {
-      await tokenService.revokeAllSessionsForUser(user._id.toString());
-    }
+    // One active session per user globally — revoke all prior sessions.
+    await tokenService.revokeAllSessionsForUser(user._id.toString());
 
     const tokens = await tokenService.issueTokenPair(user, meta);
 
@@ -249,12 +249,8 @@ export class AuthService {
     user.lastLoginAt = new Date();
     await user.save();
 
-    if (
-      user.role === USER_ROLES.SUPER_ADMIN ||
-      user.role === USER_ROLES.BIDDER
-    ) {
-      await tokenService.revokeAllSessionsForUser(user._id.toString());
-    }
+    // One active session per user globally — revoke all prior sessions.
+    await tokenService.revokeAllSessionsForUser(user._id.toString());
 
     const tokens = await tokenService.issueTokenPair(user, meta);
 

@@ -40,8 +40,11 @@ import {
   CreateAgentInput,
   CreateBidderInput,
   CreateBranchStoreInput,
+  CreateDemoUserInput,
   CreateStaffInput,
+  ListDemoUsersQueryInput,
 } from './super-admin.validation';
+import { demoUserService } from './demo-user.service';
 import { operatorBidderService } from '../operator-bidders/operator-bidder.service';
 import { ListOperatorReportsQueryInput } from '../operator-bidders/operator-bidder.validation';
 import {
@@ -75,6 +78,7 @@ function formatUser(user: {
   role: UserRole;
   permissions: string[];
   status: string;
+  isDemo?: boolean;
   statusReason?: string | null;
   statusChangedAt?: Date | null;
   statusChangedBy?: { toString(): string } | null;
@@ -95,6 +99,7 @@ function formatUser(user: {
     role: user.role,
     permissions: user.permissions,
     status: user.status,
+    isDemo: Boolean(user.isDemo),
     statusReason: user.statusReason ?? null,
     statusChangedAt: user.statusChangedAt ?? null,
     statusChangedBy: user.statusChangedBy?.toString() ?? null,
@@ -132,11 +137,14 @@ function formatAddress(
 function isAadhaarVerified(user: {
   aadhaarVerifiedAt?: Date | null;
   verificationMethod?: string | null;
+  kycReviewStatus?: string | null;
 }): boolean {
   return Boolean(
     user.aadhaarVerifiedAt ||
       user.verificationMethod === 'admin_provisioned' ||
-      user.verificationMethod === 'digilocker'
+      user.verificationMethod === 'digilocker' ||
+      (user.verificationMethod === 'offline' &&
+        user.kycReviewStatus === 'approved')
   );
 }
 
@@ -862,6 +870,18 @@ export class SuperAdminService {
     invalidateAccountStatus(userId);
 
     return formatUser(user);
+  }
+
+  async listDemoUsers(query: ListDemoUsersQueryInput = {}) {
+    return demoUserService.listDemoUsers(query);
+  }
+
+  async createDemoUser(createdById: string, input: CreateDemoUserInput) {
+    return demoUserService.createDemoUser(createdById, input);
+  }
+
+  async deleteDemoUser(actorId: string, userId: string) {
+    return demoUserService.deleteDemoUser(actorId, userId);
   }
 }
 

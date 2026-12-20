@@ -81,9 +81,13 @@ async function nextInvoiceNumber(issuedAt: Date): Promise<string> {
 
 function typeLabel(doc: IInvoiceDocument): string {
   if (doc.type === INVOICE_TYPES.SUBSCRIPTION) return 'Subscription';
-  return doc.verificationMethod === VERIFICATION_METHODS.MANUAL
-    ? 'Aadhaar verification'
-    : 'DigiLocker verification';
+  if (doc.verificationMethod === VERIFICATION_METHODS.MANUAL) {
+    return 'Aadhaar verification';
+  }
+  if (doc.verificationMethod === VERIFICATION_METHODS.OFFLINE) {
+    return 'Offline KYC verification';
+  }
+  return 'DigiLocker verification';
 }
 
 function planLabel(doc: IInvoiceDocument): string {
@@ -206,7 +210,8 @@ export class InvoiceService {
     if (!source) return;
     if (
       user.verificationMethod !== VERIFICATION_METHODS.DIGILOCKER &&
-      user.verificationMethod !== VERIFICATION_METHODS.MANUAL
+      user.verificationMethod !== VERIFICATION_METHODS.MANUAL &&
+      user.verificationMethod !== VERIFICATION_METHODS.OFFLINE
     ) {
       return;
     }
@@ -247,6 +252,7 @@ export class InvoiceService {
     const user = await User.findById(userId);
     if (!user) throw notFound('User not found');
 
+    // Backfill signup/Aadhaar verification invoice when missing, then list all invoices.
     await this.ensureSignupInvoice(user);
 
     const filter: Record<string, unknown> = { userId: user._id };
@@ -265,7 +271,9 @@ export class InvoiceService {
       User.findById(userId),
       Invoice.findOne({ _id: invoiceId, userId }),
     ]);
+    if (!user) throw notFound('User not found');
     if (!doc) throw notFound('Invoice not found');
+
     return toInvoiceDto(doc, user);
   }
 }

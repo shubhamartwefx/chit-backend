@@ -13,8 +13,6 @@ export async function assertAadhaarFingerprintAvailable(
     .lean();
 
   if (existing) {
-    throw conflict(
-      'An account already exists for this Aadhaar number. Aadhaar authentication can only be used once.'
-    );
+    throw conflict('Aadhaar already registered');
   }
 }

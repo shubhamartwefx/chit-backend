@@ -111,8 +111,40 @@ const tutorialSchema = new Schema<ITutorialDocument>(
 
 tutorialSchema.index({ status: 1, language: 1, sortOrder: 1 });
 tutorialSchema.index({ status: 1, category: 1, sortOrder: 1 });
-tutorialSchema.index({ title: 'text', content: 'text', category: 'text' });
+// Do not use field name `language` as MongoDB text language_override — app
+// languages (kn/ta/te/ml/hi) are not valid text-search stemmers and break inserts.
+tutorialSchema.index(
+  { title: 'text', content: 'text', category: 'text' },
+  {
+    name: 'tutorials_text_search',
+    default_language: 'none',
+    language_override: 'searchLanguage',
+  }
+);
 
 export const Tutorial: Model<ITutorialDocument> =
   mongoose.models.Tutorial ||
   mongoose.model<ITutorialDocument>('Tutorial', tutorialSchema);
+
+/** Drop legacy text indexes that treat `language` as stemmer override, then ensure schema indexes. */
+export async function ensureTutorialIndexes(): Promise<void> {
+  const indexes = await Tutorial.collection.indexes();
+  for (const idx of indexes) {
+    const weights = (idx as { weights?: Record<string, number> }).weights;
+    if (!weights) continue;
+    const name = idx.name;
+    if (!name || name === '_id_') continue;
+    const languageOverride = (idx as { language_override?: string })
+      .language_override;
+    const defaultLanguage = (idx as { default_language?: string })
+      .default_language;
+    const needsReplace =
+      name !== 'tutorials_text_search' ||
+      languageOverride === 'language' ||
+      defaultLanguage === 'english';
+    if (needsReplace) {
+      await Tutorial.collection.dropIndex(name);
+    }
+  }
+  await Tutorial.createIndexes();
+}

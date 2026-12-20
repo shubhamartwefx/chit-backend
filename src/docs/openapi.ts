@@ -185,7 +185,7 @@ Base path: \`${API_BASE_PATH}\`
           properties: {
             type: {
               type: 'string',
-              enum: ['agent_chit', 'auction_chit'],
+              enum: ['agent_chit', 'auction_chit', 'custom_chit'],
               example: 'agent_chit',
             },
             amountInLakhs: { type: 'number', example: 5 },

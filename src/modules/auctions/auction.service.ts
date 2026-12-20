@@ -4,6 +4,7 @@ import { USER_ROLES } from '../../config/roles';
 import { JwtPayload } from '../../types/express';
 import { Chit, CHIT_STATUS, CHIT_TYPES } from '../chits/chit.model';
 import { buildScopedChitByIdFilter } from '../chits/chit.scope';
+import { assertChitPlanActive } from '../chits/chit-plan-lock';
 import {
   AuctionRound,
   AUCTION_ROUND_STATUS,
@@ -71,6 +72,7 @@ export class AuctionService {
     if (!chit || chit.status === CHIT_STATUS.DELETED) {
       throw notFound('Chit not found');
     }
+    await assertChitPlanActive(chit, actor);
     if (chit.type !== CHIT_TYPES.AUCTION_CHIT) {
       throw badRequest('Auction rounds are only allowed for auction_chit');
     }
@@ -167,6 +169,7 @@ export class AuctionService {
     if (!chit || chit.status !== CHIT_STATUS.ACTIVE) {
       throw notFound('Chit not found');
     }
+    await assertChitPlanActive(chit, actor);
 
     const isMember = chit.members.some(
       (m) => m.bidderId.toString() === actor.sub
@@ -223,6 +226,7 @@ export class AuctionService {
     if (!chit) {
       throw notFound('Chit not found');
     }
+    await assertChitPlanActive(chit, actor);
 
     const round = await AuctionRound.findOne({
       _id: new Types.ObjectId(roundId),

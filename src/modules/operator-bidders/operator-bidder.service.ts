@@ -54,6 +54,7 @@ function formatBidder(
     role: UserRole;
     permissions: string[];
     status: string;
+    isDemo?: boolean;
     statusReason?: string | null;
     createdBy?: { toString(): string } | null;
     createdAt: Date;
@@ -74,10 +75,14 @@ function formatBidder(
   }
 ) {
   const createdBy = user.createdBy?.toString() ?? null;
+  const kycReviewStatus =
+    (user as { kycReviewStatus?: string | null }).kycReviewStatus ?? null;
+  const verificationMethod = user.verificationMethod ?? null;
   const aadhaarVerified = Boolean(
     user.aadhaarVerifiedAt ||
-      user.verificationMethod === 'admin_provisioned' ||
-      user.verificationMethod === 'digilocker'
+      verificationMethod === 'admin_provisioned' ||
+      verificationMethod === 'digilocker' ||
+      (verificationMethod === 'offline' && kycReviewStatus === 'approved')
   );
 
   const id = user._id.toString();
@@ -91,6 +96,7 @@ function formatBidder(
     role: user.role,
     permissions: user.permissions,
     status: user.status,
+    isDemo: Boolean(user.isDemo),
     statusReason: user.statusReason ?? null,
     statusChangedAt: user.statusChangedAt ?? null,
     statusChangedBy: user.statusChangedBy?.toString() ?? null,
@@ -99,6 +105,8 @@ function formatBidder(
     lastLoginAt: user.lastLoginAt ?? null,
     aadhaarVerified,
     aadhaarStatus: aadhaarVerified ? ('verified' as const) : ('pending' as const),
+    verificationMethod,
+    kycReviewStatus,
     chitCount: extras?.chitCount ?? 0,
     reportCount: extras?.reportCount ?? 0,
     chitIds: extras?.chitIds ?? [],

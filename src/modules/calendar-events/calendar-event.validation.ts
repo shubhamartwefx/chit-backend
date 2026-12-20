@@ -11,15 +11,22 @@ const hexColorSchema = z
 
 export const createCalendarEventSchema = z
   .object({
-    title: z.string().trim().min(1).max(200),
+    /** Optional — server derives chit code / amount label when omitted. */
+    title: z.string().trim().min(1).max(200).optional(),
     chitId: objectIdSchema,
     start: z.coerce.date(),
-    end: z.coerce.date(),
+    /** Optional — server sets same-calendar-day end-of-slot when omitted. */
+    end: z.coerce.date().optional(),
     color: hexColorSchema.optional().default('#60a5fa'),
   })
-  .refine((data) => data.end.getTime() > data.start.getTime(), {
-    message: 'end must be after start',
-    path: ['end'],
+  .superRefine((data, ctx) => {
+    if (data.end && data.end.getTime() <= data.start.getTime()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'end must be after start',
+        path: ['end'],
+      });
+    }
   });
 
 export type CreateCalendarEventInput = z.infer<typeof createCalendarEventSchema>;

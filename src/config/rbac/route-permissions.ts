@@ -285,6 +285,19 @@ export const ROUTE_PERMISSIONS = {
   'GET /notifications/unread-count': [],
   'PATCH /notifications/:id/read': [],
   'POST /notifications/clear': [],
+  'GET /super-admin/demo-users': [
+    PERMISSIONS.PLATFORM.SUPER_ADMIN_EDITOR,
+    PERMISSIONS.PLATFORM.SUPER_ADMIN_MANAGER,
+    PERMISSIONS.PLATFORM.ALL,
+  ],
+  'POST /super-admin/demo-users': [
+    PERMISSIONS.PLATFORM.SUPER_ADMIN_MANAGER,
+    PERMISSIONS.PLATFORM.ALL,
+  ],
+  'DELETE /super-admin/demo-users/:userId': [
+    PERMISSIONS.PLATFORM.SUPER_ADMIN_MANAGER,
+    PERMISSIONS.PLATFORM.ALL,
+  ],
 } as const;
 
 export type RoutePermissionKey = keyof typeof ROUTE_PERMISSIONS;

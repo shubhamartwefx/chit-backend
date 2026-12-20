@@ -16,6 +16,7 @@ export interface CreateOtpInput {
   aadhaarFingerprint: string;
   role: UserRole;
   userId: Types.ObjectId;
+  isDemo?: boolean;
 }
 
 export type OtpProvider = SmsOtpProvider;
@@ -51,7 +52,8 @@ export class OtpService {
   }
 
   async createAndSend(input: CreateOtpInput): Promise<{ expiresInMinutes: number }> {
-    const otp = this.provider.generateOtp();
+    const isDemo = Boolean(input.isDemo);
+    const otp = isDemo ? env.DEMO_OTP : this.provider.generateOtp();
     const otpHash = await hashOtp(otp);
     const expiresAt = new Date(Date.now() + env.OTP_EXPIRY_MINUTES * 60 * 1000);
 
@@ -65,14 +67,24 @@ export class OtpService {
     );
 
     await OtpSession.create({
-      ...input,
+      phone: input.phone,
+      countryCode: input.countryCode,
+      aadhaarFingerprint: input.aadhaarFingerprint,
+      role: input.role,
+      userId: input.userId,
       otpHash,
       expiresAt,
       attempts: 0,
       consumed: false,
     });
 
-    await this.provider.deliver(input.phone, input.countryCode, otp);
+    if (isDemo) {
+      console.log(
+        `[DEMO OTP] ${input.countryCode}${input.phone} (${input.role}) → OTP ready (expires in ${env.OTP_EXPIRY_MINUTES}m)`
+      );
+    } else {
+      await this.provider.deliver(input.phone, input.countryCode, otp);
+    }
 
     return { expiresInMinutes: env.OTP_EXPIRY_MINUTES };
   }
