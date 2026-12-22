@@ -39,6 +39,8 @@ export interface IAgentSubscription {
   orderId: string;
   paymentId: string;
   invoiceId?: Types.ObjectId | null;
+  /** When the "plan expiring soon" inbox reminder was sent (once per plan). */
+  expiryReminderSentAt?: Date | null;
 }
 
 export interface IAgentSubscriptionDocument extends IAgentSubscription, Document {
@@ -84,12 +86,14 @@ const agentSubscriptionSchema = new Schema<IAgentSubscriptionDocument>(
     orderId: { type: String, required: true, unique: true },
     paymentId: { type: String, required: true },
     invoiceId: { type: Schema.Types.ObjectId, ref: 'Invoice', default: null },
+    expiryReminderSentAt: { type: Date, default: null },
   },
   { timestamps: true }
 );
 
 agentSubscriptionSchema.index({ userId: 1, endsAt: -1 });
 agentSubscriptionSchema.index({ userId: 1, status: 1 });
+agentSubscriptionSchema.index({ status: 1, expiryReminderSentAt: 1, endsAt: 1 });
 
 export const AgentSubscription: Model<IAgentSubscriptionDocument> =
   mongoose.models.AgentSubscription ||

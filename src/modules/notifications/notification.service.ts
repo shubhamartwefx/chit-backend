@@ -1,6 +1,11 @@
+import { GetObjectCommand } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Types } from 'mongoose';
 import { badRequest, notFound } from '../../common/errors';
+import { env } from '../../config/env';
 import { USER_ROLES, USER_STATUS } from '../../config/roles';
+import { getS3Client } from '../media/s3.client';
+import { MEDIA_PURPOSES, PURPOSE_PREFIX } from '../media/media.validation';
 import { User } from '../users/user.model';
 import {
   INotificationCampaignDocument,
@@ -13,7 +18,9 @@ import {
   NotificationAudienceRole,
   NotificationCampaign,
   NotificationType,
+  USER_NOTIFICATION_KINDS,
   UserNotification,
+  UserNotificationKind,
 } from './notification.model';
 import { notificationEvents } from './notification.events';
 import {
@@ -128,19 +135,122 @@ function toCampaignDto(doc: INotificationCampaignDocument) {
   };
 }
 
-function toInboxDto(doc: IUserNotificationDocument) {
+type InboxCampaign = Pick<
+  INotificationCampaignDocument,
+  '_id' | 'title' | 'message' | 'imageUrl' | 'videoLink' | 'redirectLink'
+>;
+
+/**
+ * Inbox rows only snapshot one media item (`type` + `mediaUrl`). When the live
+ * campaign is available its current content wins, so image, video and link are
+ * all delivered and super-admin edits show up without rewriting rows.
+ */
+function toInboxDto(
+  doc: IUserNotificationDocument,
+  campaign?: InboxCampaign | null
+) {
+  const imageUrl = campaign
+    ? campaign.imageUrl?.trim() || null
+    : doc.type === NOTIFICATION_TYPES.IMAGE
+      ? doc.mediaUrl ?? null
+      : null;
+  const videoUrl = campaign
+    ? campaign.videoLink?.trim() || null
+    : doc.type === NOTIFICATION_TYPES.VIDEO
+      ? doc.mediaUrl ?? null
+      : null;
+  const link = campaign ? campaign.redirectLink?.trim() || null : doc.link ?? null;
+  const derived = campaign
+    ? deriveNotificationType({
+        imageUrl,
+        videoLink: videoUrl,
+        redirectLink: link,
+      })
+    : { type: doc.type, mediaUrl: doc.mediaUrl ?? null };
+
   return {
     id: doc._id.toString(),
-    campaignId: doc.campaignId.toString(),
-    title: doc.title,
-    message: doc.message,
+    campaignId: doc.campaignId ? doc.campaignId.toString() : null,
+    kind: doc.kind ?? USER_NOTIFICATION_KINDS.CAMPAIGN,
+    title: campaign?.title ?? doc.title,
+    message: campaign?.message ?? doc.message,
     time: formatRelativeTime(doc.createdAt),
     createdAt: doc.createdAt.toISOString(),
     read: Boolean(doc.readAt),
-    type: doc.type,
-    mediaUrl: doc.mediaUrl ?? undefined,
-    link: doc.link ?? undefined,
+    type: derived.type,
+    mediaUrl: derived.mediaUrl ?? undefined,
+    imageUrl: imageUrl ?? undefined,
+    videoUrl: videoUrl ?? undefined,
+    link: link ?? undefined,
   };
+}
+
+const MEDIA_URL_TTL_SECONDS = 12 * 60 * 60;
+
+/**
+ * Notification images are stored in a private S3 bucket, so the stored public
+ * URL returns 403. Hand inbox clients a time-limited signed URL instead.
+ * Anything outside our `notifications/` prefix is returned unchanged.
+ */
+async function signMediaUrl(url: string | undefined): Promise<string | undefined> {
+  if (!url) return url;
+  const base = `${env.S3_PUBLIC_BASE_URL.replace(/\/+$/, '')}/`;
+  if (!url.startsWith(base)) return url;
+  const key = decodeURIComponent(url.slice(base.length).split('?')[0]);
+  if (
+    !key ||
+    key.includes('..') ||
+    !key.startsWith(PURPOSE_PREFIX[MEDIA_PURPOSES.NOTIFICATION])
+  ) {
+    return url;
+  }
+  try {
+    return await getSignedUrl(
+      getS3Client(),
+      new GetObjectCommand({ Bucket: env.S3_BUCKET, Key: key }),
+      { expiresIn: MEDIA_URL_TTL_SECONDS }
+    );
+  } catch {
+    return url;
+  }
+}
+
+type InboxDto = ReturnType<typeof toInboxDto>;
+
+async function withSignedMedia(dto: InboxDto): Promise<InboxDto> {
+  const [imageUrl, mediaUrl] = await Promise.all([
+    signMediaUrl(dto.imageUrl),
+    dto.type === NOTIFICATION_TYPES.IMAGE
+      ? signMediaUrl(dto.mediaUrl)
+      : Promise.resolve(dto.mediaUrl),
+  ]);
+  return { ...dto, imageUrl, mediaUrl };
+}
+
+async function loadInboxCampaigns(
+  rows: IUserNotificationDocument[]
+): Promise<Map<string, InboxCampaign>> {
+  const ids = [
+    ...new Set(
+      rows
+        .map((row) => row.campaignId?.toString())
+        .filter((id): id is string => Boolean(id))
+    ),
+  ];
+  if (ids.length === 0) return new Map();
+  const campaigns = await NotificationCampaign.find({
+    _id: { $in: ids.map((id) => new Types.ObjectId(id)) },
+    deletedAt: null,
+  }).select('title message imageUrl videoLink redirectLink');
+  return new Map(campaigns.map((c) => [c._id.toString(), c as InboxCampaign]));
+}
+
+function campaignFor(
+  row: IUserNotificationDocument,
+  campaigns: Map<string, InboxCampaign>
+): InboxCampaign | null {
+  const id = row.campaignId?.toString();
+  return id ? campaigns.get(id) ?? null : null;
 }
 
 /** Unread counts for many users in one aggregation (users with 0 are included). */
@@ -244,8 +354,16 @@ export class NotificationService {
     };
 
     runRealtime(async () => {
-      for (const row of inserted) {
-        notificationEvents.emitNew(row.userId.toString(), toInboxDto(row));
+      if (inserted.length > 0) {
+        // Same media for every recipient: sign once, reuse per row.
+        const signed = await withSignedMedia(toInboxDto(inserted[0], campaign));
+        for (const row of inserted) {
+          notificationEvents.emitNew(row.userId.toString(), {
+            ...toInboxDto(row, campaign),
+            imageUrl: signed.imageUrl,
+            mediaUrl: signed.mediaUrl,
+          });
+        }
       }
       await emitUnreadCounts(inserted.map((row) => row.userId));
       notificationEvents.emitCampaignChanged({
@@ -281,15 +399,29 @@ export class NotificationService {
     }
 
     await campaign.save();
-    // Metadata-only update — no re-fan-out of inbox rows.
+    // Inbox rows are not rewritten: listInbox reads the live campaign content.
+    // Keep the row snapshot of title/message in sync for any other readers.
+    await UserNotification.updateMany(
+      { campaignId: campaign._id },
+      { $set: { title: campaign.title, message: campaign.message } }
+    );
     const dto = toCampaignDto(campaign);
-    runRealtime(() =>
+    const campaignId = campaign._id.toString();
+    runRealtime(async () => {
+      const affectedUserIds = (await UserNotification.distinct('userId', {
+        campaignId: campaign._id,
+        clearedAt: null,
+      })) as Types.ObjectId[];
+      notificationEvents.emitUpdated(
+        affectedUserIds.map((uid) => uid.toString()),
+        campaignId
+      );
       notificationEvents.emitCampaignChanged({
         action: 'updated',
         audienceRole: campaign.audienceRole,
         campaign: dto,
-      })
-    );
+      });
+    });
     return dto;
   }
 
@@ -340,7 +472,45 @@ export class NotificationService {
     }
 
     const rows = await UserNotification.find(filter).sort({ createdAt: -1 });
-    return rows.map(toInboxDto);
+    const campaigns = await loadInboxCampaigns(rows);
+    return Promise.all(
+      rows.map((row) =>
+        withSignedMedia(toInboxDto(row, campaignFor(row, campaigns)))
+      )
+    );
+  }
+
+  /**
+   * One-off inbox entry not tied to a campaign (e.g. subscription expiry
+   * reminders). Pushed live like campaign notifications.
+   */
+  async createSystemNotification(input: {
+    userId: Types.ObjectId | string;
+    audienceRole: NotificationAudienceRole;
+    title: string;
+    message: string;
+    kind: UserNotificationKind;
+  }) {
+    const userId = new Types.ObjectId(input.userId.toString());
+    const row = await UserNotification.create({
+      userId,
+      campaignId: null,
+      kind: input.kind,
+      audienceRole: input.audienceRole,
+      title: input.title.trim().slice(0, 200),
+      message: input.message.trim().slice(0, 2000),
+      type: NOTIFICATION_TYPES.TEXT,
+      mediaUrl: null,
+      link: null,
+      readAt: null,
+      clearedAt: null,
+    });
+    const dto = toInboxDto(row);
+    runRealtime(async () => {
+      notificationEvents.emitNew(userId.toString(), dto);
+      await emitUnreadCounts([userId]);
+    });
+    return dto;
   }
 
   async unreadCount(userId: string) {
@@ -375,7 +545,8 @@ export class NotificationService {
         await emitUnreadCounts([new Types.ObjectId(userId)]);
       });
     }
-    return toInboxDto(doc);
+    const campaigns = await loadInboxCampaigns([doc]);
+    return withSignedMedia(toInboxDto(doc, campaignFor(doc, campaigns)));
   }
 
   async clearAll(userId: string) {

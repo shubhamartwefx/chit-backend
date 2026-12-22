@@ -119,9 +119,19 @@ export const NotificationCampaign: Model<INotificationCampaignDocument> =
     notificationCampaignSchema
   );
 
+export const USER_NOTIFICATION_KINDS = {
+  CAMPAIGN: 'campaign',
+  SUBSCRIPTION_EXPIRY: 'subscription_expiry',
+} as const;
+
+export type UserNotificationKind =
+  (typeof USER_NOTIFICATION_KINDS)[keyof typeof USER_NOTIFICATION_KINDS];
+
 export interface IUserNotification {
   userId: Types.ObjectId;
-  campaignId: Types.ObjectId;
+  /** Null for system notifications (e.g. subscription expiry reminders). */
+  campaignId?: Types.ObjectId | null;
+  kind: UserNotificationKind;
   audienceRole: NotificationAudienceRole;
   title: string;
   message: string;
@@ -149,8 +159,14 @@ const userNotificationSchema = new Schema<IUserNotificationDocument>(
     campaignId: {
       type: Schema.Types.ObjectId,
       ref: 'NotificationCampaign',
-      required: true,
+      default: null,
       index: true,
+    },
+    kind: {
+      type: String,
+      enum: Object.values(USER_NOTIFICATION_KINDS),
+      required: true,
+      default: USER_NOTIFICATION_KINDS.CAMPAIGN,
     },
     audienceRole: {
       type: String,

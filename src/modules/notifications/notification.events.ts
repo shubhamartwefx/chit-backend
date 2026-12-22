@@ -5,6 +5,7 @@ export const NOTIFICATION_EVENTS = {
   READ: 'notification:read',
   CLEARED: 'notification:cleared',
   REMOVED: 'notification:removed',
+  UPDATED: 'notification:updated',
   UNREAD_COUNT: 'notification:unread-count',
   CAMPAIGN_CHANGED: 'campaign:changed',
 } as const;
@@ -31,6 +32,15 @@ export const notificationEvents = {
     publishToRooms(
       userIds.map((id) => REALTIME_ROOMS.user(id)),
       NOTIFICATION_EVENTS.REMOVED,
+      { campaignId }
+    );
+  },
+
+  /** Campaign content (title, message, media) changed; clients should refetch. */
+  emitUpdated(userIds: string[], campaignId: string): void {
+    publishToRooms(
+      userIds.map((id) => REALTIME_ROOMS.user(id)),
+      NOTIFICATION_EVENTS.UPDATED,
       { campaignId }
     );
   },
