@@ -68,7 +68,7 @@ const BIDDER_SUBSCRIPTION_CONFIG: SubscriptionAudienceConfig = {
   audience: SUBSCRIPTION_PLAN_AUDIENCES.BIDDER,
   role: USER_ROLES.BIDDER,
   tracksChitQuota: false,
-  allowMultiple: false,
+  allowMultiple: true,
 };
 
 export type UpgradeOption = {
@@ -583,7 +583,7 @@ export class AgentSubscriptionService {
     const invoice = await this.ensureInvoice(subscription, user);
 
     // Chits locked by an expired plan unlock when the new plan can hold them.
-    const restoredChits = allowMultiple
+    const restoredChits = allowMultiple && this.config.tracksChitQuota
       ? await restoreLockedChits(user._id, subscription)
       : 0;
 
@@ -684,10 +684,11 @@ export class AgentSubscriptionService {
     const { audience, tracksChitQuota, allowMultiple } = this.config;
     if (allowMultiple && tracksChitQuota) return this.getCurrentMulti(userId);
 
-    const [active, plans, usedChits] = await Promise.all([
+    const [active, plans, usedChits, actives] = await Promise.all([
       findActive(userId, audience),
       loadPlans(audience),
       tracksChitQuota ? countActiveChits(userId) : Promise.resolve(0),
+      allowMultiple ? findActiveAll(userId, audience) : Promise.resolve([]),
     ]);
     const dto = active ? toSubscriptionDto(active) : null;
     const matched = active ? matchCatalogPlan(plans, active) : null;
@@ -700,9 +701,29 @@ export class AgentSubscriptionService {
         : null,
       daysRemaining: dto?.daysRemaining ?? null,
       expiringSoon: dto?.expiringSoon ?? false,
-      upgradeOptions: buildUpgradeOptions(plans, active, tracksChitQuota),
+      upgradeOptions: buildUpgradeOptions(
+        plans,
+        active,
+        tracksChitQuota,
+        allowMultiple
+      ),
     };
-    if (!tracksChitQuota) return membership;
+    if (!tracksChitQuota) {
+      if (!allowMultiple) return membership;
+      // Independent plans: every active plan, soonest expiry first.
+      const activePlans = actives.map((sub) => ({
+        ...toSubscriptionDto(sub),
+        catalogPlanId: (matchCatalogPlan(plans, sub)?._id ?? sub.planId).toString(),
+      }));
+      const expiringPlans = activePlans.filter((p) => p.expiringSoon);
+      return {
+        ...membership,
+        expiringSoon: expiringPlans.length > 0,
+        subscribedPlanIds: activePlans.map((p) => p.catalogPlanId),
+        activePlans,
+        expiringPlans,
+      };
+    }
 
     const totalChits = active?.totalChits ?? 0;
     return {

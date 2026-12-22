@@ -67,17 +67,26 @@ export function extractEkycPhotoBase64(kycXml: string): string | null {
   try {
     const uidData = findUidData(parseXml(kycXml));
     if (!uidData) return null;
-    const raw = uidData.Pht ?? uidData.pht ?? uidData.PHT;
+
+    // Accept `Pht`, `pht`, `PHT` and namespaced variants such as `ns2:Pht`.
+    const photoKey = Object.keys(uidData).find((key) =>
+      /(^|:)pht$/i.test(key)
+    );
+    const raw = photoKey ? uidData[photoKey] : undefined;
     const text =
       typeof raw === 'string'
         ? raw
         : asRecord(raw) && typeof asRecord(raw)?.['#text'] === 'string'
           ? (asRecord(raw)?.['#text'] as string)
           : '';
-    const cleaned = text.replace(/\s+/g, '');
-    return /^[A-Za-z0-9+/=]+$/.test(cleaned) && cleaned.length > 0
-      ? cleaned
-      : null;
+
+    // Drop whitespace and an optional `data:image/...;base64,` prefix.
+    const cleaned = text.replace(/\s+/g, '').replace(/^data:[^,]*,/i, '');
+    if (cleaned.length <= 100) return null;
+
+    // Check only the leading chunk (like the web panel's parser) so a single
+    // stray character further in does not discard the whole photo.
+    return /^[A-Za-z0-9+/=]+$/.test(cleaned.slice(0, 50)) ? cleaned : null;
   } catch {
     return null;
   }

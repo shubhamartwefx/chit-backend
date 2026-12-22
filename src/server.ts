@@ -5,6 +5,7 @@ import {
 } from './config/constants/api-version';
 import { connectDatabase } from './config/db';
 import { env } from './config/env';
+import { startSubscriptionExpiryReminderJob } from './jobs/subscription-expiry-reminder';
 import { startRedisPublisher } from './realtime/publisher';
 import { initRealtime } from './realtime/socket';
 import { listenWithPortFallback } from './server/listen';
@@ -19,6 +20,8 @@ async function bootstrap() {
   } else {
     initRealtime(server);
   }
+
+  startSubscriptionExpiryReminderJob();
 
   console.log(`chit-backend listening on http://localhost:${port}`);
   console.log(`Environment: ${env.NODE_ENV}`);
