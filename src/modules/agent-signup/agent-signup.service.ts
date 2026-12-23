@@ -111,7 +111,7 @@ export class AgentSignupService {
   private async assertNoExistingAgentByFingerprint(
     aadhaarFingerprint: string
   ): Promise<void> {
-    await assertAadhaarFingerprintAvailable(aadhaarFingerprint);
+    await assertAadhaarFingerprintAvailable(aadhaarFingerprint, USER_ROLES.AGENT);
   }
 
   private async assertNoExistingAgentByPhone(phone: string): Promise<void> {
@@ -120,7 +120,9 @@ export class AgentSignupService {
       role: USER_ROLES.AGENT,
     });
     if (existing) {
-      throw conflict('Agent user already registered with this number');
+      throw conflict(
+        'A user with role Agent is already created with this phone number.'
+      );
     }
   }
 
@@ -817,7 +819,7 @@ export class AgentSignupService {
         (err as { code?: number }).code === 11000
       ) {
         throw conflict(
-          'An account already exists for this phone or Aadhaar number. Aadhaar can only be used once.'
+          'A user with role Agent is already created with this phone or Aadhaar number.'
         );
       }
       throw err;

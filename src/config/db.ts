@@ -40,7 +40,7 @@ export async function connectDatabase(): Promise<void> {
 
     console.log('MongoDB connected');
 
-    // Align indexes (Aadhaar global unique; agent reports allow multiple per chit).
+    // Align indexes (Aadhaar unique per role; agent reports allow multiple per chit).
     try {
       await User.syncIndexes();
     } catch (err) {
