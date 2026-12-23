@@ -114,7 +114,7 @@ export class BidderSignupService {
   private async assertNoExistingBidderByFingerprint(
     aadhaarFingerprint: string
   ): Promise<void> {
-    await assertAadhaarFingerprintAvailable(aadhaarFingerprint);
+    await assertAadhaarFingerprintAvailable(aadhaarFingerprint, USER_ROLES.BIDDER);
   }
 
   private async assertNoExistingBidderByPhone(phone: string): Promise<void> {
@@ -123,7 +123,9 @@ export class BidderSignupService {
       role: USER_ROLES.BIDDER,
     });
     if (existing) {
-      throw conflict('Bidder user already registered with this number');
+      throw conflict(
+        'A user with role Bidder is already created with this phone number.'
+      );
     }
   }
 
@@ -820,7 +822,7 @@ export class BidderSignupService {
         (err as { code?: number }).code === 11000
       ) {
         throw conflict(
-          'An account already exists for this phone or Aadhaar number. Aadhaar can only be used once.'
+          'A user with role Bidder is already created with this phone or Aadhaar number.'
         );
       }
       throw err;

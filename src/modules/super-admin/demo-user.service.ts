@@ -73,14 +73,14 @@ async function generateUniqueDemoPhone(role: UserRole): Promise<string> {
   throw conflict('Unable to generate a unique demo phone number. Try providing one.');
 }
 
-async function generateUniqueDemoAadhaar(): Promise<{
+async function generateUniqueDemoAadhaar(role: UserRole): Promise<{
   aadhaarNumber: string;
   aadhaarFingerprint: string;
 }> {
   for (let attempt = 0; attempt < 25; attempt += 1) {
     const candidate = `9999${randomDigits(8)}`;
     const fp = fingerprintAadhaar(candidate, env.JWT_SECRET);
-    const exists = await User.exists({ aadhaarFingerprint: fp });
+    const exists = await User.exists({ aadhaarFingerprint: fp, role });
     if (!exists) {
       return { aadhaarNumber: candidate, aadhaarFingerprint: fp };
     }
@@ -254,7 +254,9 @@ export class DemoUserService {
         .select('_id')
         .lean();
       if (existingPhone) {
-        throw conflict(`A ${roleLabel} with this phone number already exists`);
+        throw conflict(
+          `A user with role ${roleLabel === 'agent' ? 'Agent' : 'Bidder'} is already created with this phone number.`
+        );
       }
     } else {
       phone = await generateUniqueDemoPhone(role);
@@ -268,9 +270,9 @@ export class DemoUserService {
       }
       aadhaarNumber = input.aadhaarNumber.replace(/\D/g, '');
       aadhaarFingerprint = fingerprintAadhaar(aadhaarNumber, env.JWT_SECRET);
-      await assertAadhaarFingerprintAvailable(aadhaarFingerprint);
+      await assertAadhaarFingerprintAvailable(aadhaarFingerprint, role);
     } else {
-      const generated = await generateUniqueDemoAadhaar();
+      const generated = await generateUniqueDemoAadhaar(role);
       aadhaarNumber = generated.aadhaarNumber;
       aadhaarFingerprint = generated.aadhaarFingerprint;
     }

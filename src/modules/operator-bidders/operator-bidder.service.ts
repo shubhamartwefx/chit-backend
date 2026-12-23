@@ -367,10 +367,15 @@ export class OperatorBidderService {
       .select('_id')
       .lean();
     if (phoneExisting) {
-      throw conflict('A bidder with this phone number already exists');
+      throw conflict(
+        'A user with role Bidder is already created with this phone number.'
+      );
     }
 
-    await assertAadhaarFingerprintAvailable(aadhaarFingerprint);
+    await assertAadhaarFingerprintAvailable(
+      aadhaarFingerprint,
+      USER_ROLES.BIDDER
+    );
 
     const user = await User.create({
       name: input.name,

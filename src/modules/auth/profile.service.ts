@@ -18,6 +18,7 @@ import {
 } from '../../config/roles';
 import { resolveSuperAdminTier } from '../../config/rbac';
 import { normalizePreferences } from '../user-preferences/user-preferences.service';
+import { photoFromOfflineXmlKey } from '../offline-signup/offline-signup.helpers';
 import { User } from '../users/user.model';
 import type { UpdateProfileInput } from './auth.validation';
 
@@ -124,6 +125,7 @@ export class ProfileService {
           'verificationMethod',
           'kycReviewStatus',
           'kycRejectReason',
+          'aadhaarXmlKey',
           'nominees',
           'preferences',
         ].join(' ')
@@ -145,6 +147,11 @@ export class ProfileService {
       (kycReviewStatus === 'pending' ||
         kycReviewStatus === 'rejected' ||
         kycReviewStatus === 'approved');
+
+    const xmlKey =
+      (user as { aadhaarXmlKey?: string | null }).aadhaarXmlKey ?? null;
+    // Display-only KYC photo; never persist or log the base64 payload.
+    const photoBase64 = xmlKey ? await photoFromOfflineXmlKey(xmlKey) : null;
 
     const id = user._id.toString();
     return {
@@ -173,6 +180,7 @@ export class ProfileService {
       verificationMethod,
       kycReviewStatus,
       kycRejectReason,
+      photoBase64,
       signupPaymentDone,
       nominees,
       preferences: normalizePreferences(user.preferences),
