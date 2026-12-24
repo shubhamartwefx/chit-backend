@@ -12,9 +12,14 @@ export class ReportsController {
     }
   }
 
-  async byCity(_req: Request, res: Response, next: NextFunction) {
+  async byCity(req: Request, res: Response, next: NextFunction) {
     try {
-      const data = await reportsService.byCity();
+      const query = req.query as {
+        state?: string
+        city?: string
+        area?: string
+      };
+      const data = await reportsService.byCity(query);
       sendSuccessWithKey(res, data, 'OK');
     } catch (err) {
       next(err);

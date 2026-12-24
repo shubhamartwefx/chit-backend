@@ -1175,9 +1175,14 @@ Base path: \`${API_BASE_PATH}\`
       '/chits/summary': {
         get: {
           tags: ['Chits'],
-          summary: 'Summary by amount tier',
+          summary: 'Summary by amount tier and chit type',
           security: bearer,
-          responses: { '200': { description: 'Tiers' } },
+          responses: {
+            '200': {
+              description:
+                'Tiers plus distinct types. New amounts/types appear automatically.',
+            },
+          },
         },
       },
       '/chits/{id}': {

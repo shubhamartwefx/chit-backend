@@ -65,7 +65,7 @@ Under **Chits**: record/list installments; create/list/close auction rounds; pla
 
 ## Block / Unblock
 
-**Super Admin → User Actions**. Set `userId` from a list endpoint. Block requires a reason (min 5 chars); revokes all sessions. Blocked users get `403 ACCOUNT_BLOCKED` with reason on login and on the next API call with an existing token.
+**Super Admin → User Actions**. Set `userId` from a list endpoint. Block requires a reason (min 5 chars); revokes all sessions. Blocked branch/super-admin users get `403 ACCOUNT_BLOCKED` with reason on login. Blocked agents and bidders may log in and refresh; mutating routes still return `ACCOUNT_BLOCKED`.
 
 ## Agent signup
 

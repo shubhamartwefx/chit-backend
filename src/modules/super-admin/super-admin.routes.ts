@@ -32,7 +32,10 @@ import {
   updateUserProfileSchema,
   userIdParamsSchema,
   userStatusActionSchema,
+  byCityQuerySchema,
 } from './super-admin.validation';
+import { chitController } from '../chits/chit.controller';
+import { chitIdParamsSchema } from '../chits/chit.validation';
 import { subscriptionPlanController } from '../subscription-plans/subscription-plan.controller';
 import {
   bulkUpsertSubscriptionPlansSchema,
@@ -104,6 +107,12 @@ const revealLimiter = rateLimit({
 });
 
 router.use(authenticate, authorize(USER_ROLES.SUPER_ADMIN));
+
+router.get(
+  '/dashboard',
+  authorizeIf(canListPlatformUsers),
+  (req, res, next) => superAdminController.dashboard(req, res, next)
+);
 
 router.get('/permissions', (req, res, next) =>
   superAdminController.getPermissionsCatalog(req, res, next)
@@ -563,7 +572,24 @@ router.get(
 router.get(
   '/analytics/by-city',
   authorizeIf(canListPlatformUsers),
+  validate(byCityQuerySchema, 'query'),
   (req, res, next) => reportsController.byCity(req, res, next)
+);
+
+router.post(
+  '/chits/:id/block',
+  authorizeIf(canCreateBranchStoreUser),
+  validate(chitIdParamsSchema, 'params'),
+  validate(userStatusActionSchema),
+  (req, res, next) => chitController.block(req, res, next)
+);
+
+router.post(
+  '/chits/:id/unblock',
+  authorizeIf(canCreateBranchStoreUser),
+  validate(chitIdParamsSchema, 'params'),
+  validate(userStatusActionSchema),
+  (req, res, next) => chitController.unblock(req, res, next)
 );
 
 export default router;

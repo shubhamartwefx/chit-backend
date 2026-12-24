@@ -1,6 +1,6 @@
 import { Types } from 'mongoose';
 import { conflict, notFound } from '../../common/errors';
-import { USER_STATUS } from '../../config/roles';
+import { USER_ROLES, USER_STATUS } from '../../config/roles';
 import { tokenService } from '../auth/token.service';
 import { invalidateAccountStatus } from './account-status-cache';
 import { User } from './user.model';
@@ -15,7 +15,8 @@ export type BlockUserAccountResult = {
 };
 
 /**
- * Set a user to blocked and revoke all refresh sessions.
+ * Set a user to blocked. Agents keep their current session so the web panel
+ * can show the blocked dashboard. Other roles still have sessions revoked.
  * Idempotent when already blocked (no second revoke storm required).
  */
 export async function blockUserAccount(input: {
@@ -39,9 +40,11 @@ export async function blockUserAccount(input: {
   await user.save();
   invalidateAccountStatus(input.userId);
 
-  const revokedSessions = await tokenService.revokeAllSessionsForUser(
-    input.userId
-  );
+  // Agents stay signed in so the panel can show the blocked dashboard.
+  const revokedSessions =
+    user.role === USER_ROLES.AGENT
+      ? 0
+      : await tokenService.revokeAllSessionsForUser(input.userId);
 
   return { blocked: true, alreadyBlocked: false, revokedSessions };
 }

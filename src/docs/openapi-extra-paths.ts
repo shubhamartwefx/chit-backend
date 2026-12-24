@@ -807,6 +807,82 @@ export function buildExtraOpenApiPaths(bearer: { BearerAuth: never[] }[]) {
         responses: { '200': { description: 'Updated branding' } },
       },
     },
+    '/super-admin/dashboard': {
+      get: {
+        tags: ['Super Admin'],
+        summary: 'Dashboard counts, trends, monthly series, and custom chits',
+        security: bearer,
+        responses: { '200': { description: 'Dashboard metrics' } },
+      },
+    },
+    '/super-admin/analytics/by-city': {
+      get: {
+        tags: ['Super Admin'],
+        summary: 'Location-wise member counts by state, city, and area',
+        security: bearer,
+        parameters: [
+          { name: 'state', in: 'query', schema: { type: 'string' } },
+          { name: 'city', in: 'query', schema: { type: 'string' } },
+          { name: 'area', in: 'query', schema: { type: 'string' } },
+        ],
+        responses: {
+          '200': {
+            description:
+              'items keep State/District/Area/details; totals and filter catalogs included',
+          },
+        },
+      },
+    },
+    '/super-admin/chits/{id}/block': {
+      post: {
+        tags: ['Super Admin'],
+        summary: 'Block a chit with a reason',
+        security: bearer,
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['reason'],
+                properties: {
+                  reason: { type: 'string', minLength: 5, maxLength: 500 },
+                },
+              },
+            },
+          },
+        },
+        responses: { '200': { description: 'Blocked chit' } },
+      },
+    },
+    '/super-admin/chits/{id}/unblock': {
+      post: {
+        tags: ['Super Admin'],
+        summary: 'Unblock a chit with a reason',
+        security: bearer,
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['reason'],
+                properties: {
+                  reason: { type: 'string', minLength: 5, maxLength: 500 },
+                },
+              },
+            },
+          },
+        },
+        responses: { '200': { description: 'Unblocked chit' } },
+      },
+    },
     '/branding/{scope}': {
       get: {
         tags: ['Branding'],

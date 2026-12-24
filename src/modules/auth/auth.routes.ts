@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { API_STATUS } from '../../common/status';
-import { authenticate } from '../../middlewares/auth';
+import { authenticate, rejectIfBlocked } from '../../middlewares/auth';
 import { validate } from '../../middlewares/validate';
 import agentSignupRoutes from '../agent-signup/agent-signup.routes';
 import bidderSignupRoutes from '../bidder-signup/bidder-signup.routes';
@@ -77,6 +77,7 @@ router.get('/me', authenticate, (req, res, next) =>
 router.patch(
   '/profile',
   authenticate,
+  rejectIfBlocked,
   validate(updateProfileSchema),
   (req, res, next) => authController.updateProfile(req, res, next)
 );
@@ -97,6 +98,7 @@ router.get(
 router.post(
   '/profile/nominee-change-requests',
   authenticate,
+  rejectIfBlocked,
   validate(createNomineeChangeRequestSchema),
   (req, res, next) => nomineeChangeRequestController.createMine(req, res, next)
 );
@@ -116,6 +118,7 @@ router.get('/security', authenticate, (req, res, next) =>
 router.post(
   '/security',
   authenticate,
+  rejectIfBlocked,
   validate(securityConfigureSchema),
   (req, res, next) => authController.securityConfigure(req, res, next)
 );

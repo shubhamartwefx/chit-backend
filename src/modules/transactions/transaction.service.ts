@@ -53,13 +53,11 @@ export class TransactionService {
         ? Promise.resolve([])
         : Invoice.find({})
             .sort({ issuedAt: -1 })
-            .limit(200)
             .lean(),
       kind === 'invoice'
         ? Promise.resolve([])
         : Installment.find({})
             .sort({ createdAt: -1 })
-            .limit(200)
             .lean(),
     ])
 

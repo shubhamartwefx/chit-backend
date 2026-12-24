@@ -108,10 +108,14 @@ export async function loadPlanLockMap(
 export async function assertChitPlanActive(
   chit: {
     status?: string;
+    isBlocked?: boolean;
     subscriptionId?: Types.ObjectId | string | null;
   },
   actor: { role: string }
 ): Promise<void> {
+  if (chit.isBlocked && actor.role !== USER_ROLES.SUPER_ADMIN) {
+    throw badRequest('This chit is blocked by super-admin.');
+  }
   if (actor.role === USER_ROLES.SUPER_ADMIN) return;
   if (!chit.subscriptionId) return;
 
