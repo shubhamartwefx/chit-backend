@@ -122,6 +122,7 @@ export const NotificationCampaign: Model<INotificationCampaignDocument> =
 export const USER_NOTIFICATION_KINDS = {
   CAMPAIGN: 'campaign',
   SUBSCRIPTION_EXPIRY: 'subscription_expiry',
+  NOMINEE_CHANGE: 'nominee_change',
 } as const;
 
 export type UserNotificationKind =

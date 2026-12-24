@@ -242,24 +242,45 @@ export class ProfileService {
         throw badRequest('You cannot set yourself as a nominee');
       }
 
-      const nominees = await User.find({
-        _id: { $in: uniqueIds },
-        status: USER_STATUS.ACTIVE,
-      }).select('_id');
-
-      if (nominees.length !== uniqueIds.length) {
-        throw badRequest(
-          'One or more nominees were not found or are inactive'
-        );
+      const existingLinks = user.nominees ?? [];
+      const existingIds = existingLinks.map((link) => link.userId.toString());
+      const existingIdSet = new Set(existingIds);
+      const missingExisting = existingIds.filter((id) => !uniqueIds.includes(id));
+      if (missingExisting.length > 0) {
+        throw badRequest('Nominees cannot be changed or removed once added');
       }
 
-      await this.assertEligibleNomineeRoles(uniqueIds);
+      const addedIds = uniqueIds.filter((id) => !existingIdSet.has(id));
+      if (addedIds.length > 0) {
+        const nominees = await User.find({
+          _id: { $in: addedIds },
+          status: USER_STATUS.ACTIVE,
+        }).select('_id');
 
+        if (nominees.length !== addedIds.length) {
+          throw badRequest(
+            'One or more nominees were not found or are inactive'
+          );
+        }
+
+        await this.assertEligibleNomineeRoles(addedIds);
+      }
+
+      const existingById = new Map(
+        existingLinks.map((link) => [link.userId.toString(), link])
+      );
       const now = new Date();
-      user.nominees = uniqueIds.map((id) => ({
-        userId: nominees.find((n) => n._id.toString() === id)!._id,
-        linkedAt: now,
-      }));
+      // Keep already-linked nominees, and only append newly added ones.
+      user.nominees = uniqueIds.map((id) => {
+        const existing = existingById.get(id);
+        if (existing) {
+          return existing;
+        }
+        return {
+          userId: new Types.ObjectId(id),
+          linkedAt: now,
+        };
+      });
     }
 
     await user.save();

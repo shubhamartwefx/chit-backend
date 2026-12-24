@@ -56,6 +56,12 @@ import {
   kycPendingListQuerySchema,
   kycRejectBodySchema,
 } from '../kyc-review/kyc-review.validation';
+import { nomineeChangeRequestController } from '../nominee-change-requests/nominee-change-request.controller';
+import {
+  listNomineeChangeRequestsQuerySchema,
+  nomineeChangeRequestIdParamsSchema,
+  rejectNomineeChangeRequestSchema,
+} from '../nominee-change-requests/nominee-change-request.validation';
 import { transactionController } from '../transactions/transaction.controller';
 import { listTransactionsQuerySchema } from '../transactions/transaction.validation';
 import { reportsController } from '../reports/reports.controller';
@@ -390,6 +396,28 @@ router.post(
   validate(userIdParamsSchema, 'params'),
   validate(kycRejectBodySchema),
   (req, res, next) => kycReviewController.rejectSuperAdmin(req, res, next)
+);
+
+router.get(
+  '/nominee-change-requests',
+  authorizeIf(canListPlatformUsers),
+  validate(listNomineeChangeRequestsQuerySchema, 'query'),
+  (req, res, next) => nomineeChangeRequestController.list(req, res, next)
+);
+
+router.post(
+  '/nominee-change-requests/:id/approve',
+  authorizeIf(canCreateBranchStoreUser),
+  validate(nomineeChangeRequestIdParamsSchema, 'params'),
+  (req, res, next) => nomineeChangeRequestController.approve(req, res, next)
+);
+
+router.post(
+  '/nominee-change-requests/:id/reject',
+  authorizeIf(canCreateBranchStoreUser),
+  validate(nomineeChangeRequestIdParamsSchema, 'params'),
+  validate(rejectNomineeChangeRequestSchema),
+  (req, res, next) => nomineeChangeRequestController.reject(req, res, next)
 );
 
 router.get(

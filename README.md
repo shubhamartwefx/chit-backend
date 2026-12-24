@@ -150,7 +150,20 @@ GET /api/v1/auth/profile/nominee-search?q=9888888883
 Authorization: Bearer <accessToken>
 ```
 
-`q` is a 10-digit phone or 12-digit Aadhaar. Nominees must already exist; max 2. `GET /auth/me` returns `phone2` and resolved `nominees`.
+`q` is a 10-digit phone or 12-digit Aadhaar. Nominees must already exist; max 2. Once a nominee is linked it cannot be changed or removed — `nomineeUserIds` must keep every existing id and may only append a new one. `GET /auth/me` returns `phone2` and resolved `nominees`.
+
+Agents and bidders can ask super-admin to replace a locked nominee:
+
+```http
+POST /api/v1/auth/profile/nominee-change-requests
+Authorization: Bearer <accessToken>
+{ "currentNomineeUserId": "<userId>", "requestedNomineeUserId": "<userId>", "reason": "Nominee is no longer available" }
+
+GET /api/v1/auth/profile/nominee-change-requests/me
+Authorization: Bearer <accessToken>
+```
+
+Super-admin reviews the queue (`GET /super-admin/nominee-change-requests?status=pending`) and then `POST .../:id/approve` or `POST .../:id/reject` with `{ "reviewNote": "..." }`. Approval replaces only the named current nominee.
 
 After `npm run seed`, try nominee search with:
 
