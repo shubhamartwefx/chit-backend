@@ -170,6 +170,11 @@ export type UpdateChitInput = z.infer<typeof updateChitSchema>;
 export const listChitsQuerySchema = z.object({
   q: z.string().max(80).optional(),
   amountInLakhs: z.coerce.number().positive().optional(),
+  type: chitTypeSchema.optional(),
+  isBlocked: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => (v === undefined ? undefined : v === 'true')),
   status: z
     .enum([
       CHIT_STATUS.ACTIVE,

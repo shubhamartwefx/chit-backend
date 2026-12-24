@@ -81,6 +81,32 @@ export class ChitController {
     }
   }
 
+  async block(req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await chitService.blockChit(
+        req.user!,
+        req.params.id,
+        (req.body as { reason: string }).reason
+      );
+      sendSuccessWithKey(res, data, 'OK', API_MESSAGES.CHIT_BLOCKED);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async unblock(req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await chitService.unblockChit(
+        req.user!,
+        req.params.id,
+        (req.body as { reason: string }).reason
+      );
+      sendSuccessWithKey(res, data, 'OK', API_MESSAGES.CHIT_UNBLOCKED);
+    } catch (err) {
+      next(err);
+    }
+  }
+
   async addMember(req: Request, res: Response, next: NextFunction) {
     try {
       const data = await chitService.addMember(

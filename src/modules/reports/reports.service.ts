@@ -98,9 +98,15 @@ export class ReportsService {
   }
 
   /** Platform geo rollup for super-admin map / sales-by-city screens. */
-  async byCity() {
+  async byCity(query?: { state?: string; city?: string; area?: string }) {
     const rows = await User.aggregate<{
-      _id: { state: string; city: string; pincode: string; role: string }
+      _id: {
+        state: string
+        city: string
+        area: string
+        pincode: string
+        role: string
+      }
       count: number
     }>([
       {
@@ -123,6 +129,9 @@ export class ReportsService {
           city: {
             $ifNull: ['$currentAddress.city', '$aadhaarAddress.city'],
           },
+          area: {
+            $ifNull: ['$currentAddress.street', '$aadhaarAddress.street'],
+          },
           pincode: {
             $ifNull: ['$currentAddress.pincode', '$aadhaarAddress.pincode'],
           },
@@ -133,14 +142,40 @@ export class ReportsService {
           _id: {
             state: { $ifNull: ['$state', 'Unknown'] },
             city: { $ifNull: ['$city', 'Unknown'] },
+            area: { $ifNull: ['$area', ''] },
             pincode: { $ifNull: ['$pincode', ''] },
             role: '$role',
           },
           count: { $sum: 1 },
         },
       },
-      { $sort: { '_id.state': 1, '_id.city': 1 } },
+      { $sort: { '_id.state': 1, '_id.city': 1, '_id.area': 1 } },
     ]);
+
+    const CITY_ALIASES: Record<string, string[]> = {
+      bangalore: ['bangalore', 'bengaluru'],
+      bengaluru: ['bangalore', 'bengaluru'],
+      bombay: ['bombay', 'mumbai'],
+      mumbai: ['bombay', 'mumbai'],
+      madras: ['madras', 'chennai'],
+      chennai: ['madras', 'chennai'],
+      calcutta: ['calcutta', 'kolkata'],
+      kolkata: ['calcutta', 'kolkata'],
+    }
+
+    const matches = (value: string, filter?: string) => {
+      if (!filter?.trim()) return true
+      const haystack = value.toLowerCase()
+      const needle = filter.trim().toLowerCase()
+      const aliases = CITY_ALIASES[needle] ?? [needle]
+      return aliases.some((alias) => haystack.includes(alias))
+    }
+
+    const catalog = {
+      states: new Set<string>(),
+      cities: new Set<string>(),
+      areas: new Set<string>(),
+    }
 
     const byKey = new Map<
       string,
@@ -158,21 +193,38 @@ export class ReportsService {
       }
     >()
 
+    let agents = 0
+    let bidders = 0
+
     for (const row of rows) {
       const state = row._id.state || 'Unknown'
       const city = row._id.city || 'Unknown'
+      const area = (row._id.area || '').trim() || city
       const pin = row._id.pincode || ''
-      const key = `${state}|${city}|${pin}`
+
+      catalog.states.add(state)
+      catalog.cities.add(city)
+      catalog.areas.add(area)
+
+      if (
+        !matches(state, query?.state) ||
+        !matches(city, query?.city) ||
+        !matches(area, query?.area)
+      ) {
+        continue
+      }
+
+      const key = `${state}|${city}|${area}|${pin}`
       let entry = byKey.get(key)
       if (!entry) {
         entry = {
           State: state,
           District: city,
-          Area: city,
+          Area: area,
           details: [
             {
               District: city,
-              Area: city,
+              Area: area,
               Area_PIN: pin,
               Agent_Number: '0',
               Bidder_Number: '0',
@@ -186,14 +238,30 @@ export class ReportsService {
         detail.Agent_Number = String(
           Number(detail.Agent_Number) + row.count
         )
+        agents += row.count
       } else if (row._id.role === USER_ROLES.BIDDER) {
         detail.Bidder_Number = String(
           Number(detail.Bidder_Number) + row.count
         )
+        bidders += row.count
       }
     }
 
-    return { items: [...byKey.values()] }
+    const sortText = (a: string, b: string) => a.localeCompare(b)
+
+    return {
+      items: [...byKey.values()],
+      totals: {
+        members: agents + bidders,
+        agents,
+        bidders,
+      },
+      filters: {
+        states: [...catalog.states].sort(sortText),
+        cities: [...catalog.cities].sort(sortText),
+        areas: [...catalog.areas].sort(sortText),
+      },
+    }
   }
 
   private async countInstallments(

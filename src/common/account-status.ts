@@ -6,7 +6,7 @@ const FALLBACK_BLOCK_REASON = 'Account blocked by administrator.';
 export interface AccountStatusCheck {
   status: UserStatus;
   statusReason?: string | null;
-  /** When present, blocked bidders may still obtain a session (locked dashboard). */
+  /** When present, blocked bidders and agents may still obtain a session (locked dashboard). */
   role?: UserRole | string;
   verificationMethod?: string | null;
   kycReviewStatus?: string | null;
@@ -23,7 +23,7 @@ export function isOfflineKycRejectedResubmit(account: AccountStatusCheck): boole
 
 /**
  * Reject inactive accounts at login/refresh.
- * Blocked bidders may sign in so the FE can show a locked home with support details.
+ * Blocked bidders and agents may sign in so the FE can show a locked dashboard.
  * Offline KYC-rejected users may sign in to resubmit documents.
  * Other roles stay locked out at login when blocked/inactive.
  */
@@ -31,7 +31,10 @@ export function assertAccountCanAuthenticate(
   account: AccountStatusCheck
 ): void {
   if (account.status === USER_STATUS.BLOCKED) {
-    if (account.role === USER_ROLES.BIDDER) {
+    if (
+      account.role === USER_ROLES.BIDDER ||
+      account.role === USER_ROLES.AGENT
+    ) {
       return;
     }
     throw accountBlocked(

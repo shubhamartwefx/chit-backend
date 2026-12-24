@@ -166,6 +166,8 @@ export const API_MESSAGES = {
   CHIT_CREATED: 'Chit created successfully',
   CHIT_UPDATED: 'Chit updated successfully',
   CHIT_DELETED: 'Chit deleted successfully',
+  CHIT_BLOCKED: 'Chit blocked successfully',
+  CHIT_UNBLOCKED: 'Chit unblocked successfully',
   CHIT_MEMBER_ADDED: 'Chit member added successfully',
   CHIT_MEMBER_UPDATED: 'Chit member updated successfully',
   CHIT_MEMBER_REMOVED: 'Chit member removed successfully',

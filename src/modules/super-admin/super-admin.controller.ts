@@ -19,6 +19,7 @@ import {
   assignablePermissionsResponse,
 } from './super-admin.validation';
 import { ListOperatorReportsQueryInput } from '../operator-bidders/operator-bidder.validation';
+import { dashboardService } from './dashboard.service';
 
 export class SuperAdminController {
   async createBranchStore(req: Request, res: Response, next: NextFunction) {
@@ -366,6 +367,15 @@ export class SuperAdminController {
         req.body as CreateDemoUserInput
       );
       sendSuccessWithKey(res, data, 'CREATED', 'Demo user created');
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async dashboard(_req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await dashboardService.overview();
+      sendSuccessWithKey(res, data, 'OK');
     } catch (err) {
       next(err);
     }

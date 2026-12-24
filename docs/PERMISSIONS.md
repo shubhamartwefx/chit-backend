@@ -151,7 +151,7 @@ Chit routes at `/api/v1/chits`: **read** allows `super_admin`, `branch_store`, `
 - `GET /directory/search?q=&role=` — exact lookup only: a 10-digit phone (optional `+91`), a display id (`BD-XXXX-XXXX` / `AG-XXXX-XXXX`, the last 8 hex chars of the Mongo id) or a 24-hex ObjectId. Anything else is `400`. Agents may search `bidder`, bidders may search `agent`, branch stores both; a `role` outside that set is `403`. Platform-wide, excludes the caller, max 10 results, rate limited to 60 requests / 15 min per user. Items: `{ id, name, phone, countryCode, role, status, reportCount? }` — `reportCount` (bidders only) counts reports across all non-deleted chits.
 - `GET /directory/bidders/:id/reports` — platform-wide reports on a bidder, newest first: `{ bidderId, total, items: [{ reason, note, chitCode, createdAt }] }`. Reporter identity is not returned.
 
-**Blocked accounts:** Agent / branch / Super Admin stay locked out at login/refresh (`403 ACCOUNT_BLOCKED`). Blocked **bidders** may log in and refresh; mutating routes still use `rejectIfBlocked` → `ACCOUNT_BLOCKED`. The bidder FE shows a locked Home with customer care / email and denies other modules.
+**Blocked accounts:** Branch / Super Admin stay locked out at login/refresh (`403 ACCOUNT_BLOCKED`). Blocked **agents and bidders** may log in and refresh; mutating routes still use `rejectIfBlocked` → `ACCOUNT_BLOCKED`. The agent FE shows a locked Dashboard with the super-admin reason, keeps Profile available, and denies other modules. The bidder FE shows a locked Home with customer care / email and denies other modules.
 
 ## Middleware
 

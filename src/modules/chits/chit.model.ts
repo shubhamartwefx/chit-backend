@@ -59,6 +59,10 @@ export interface IChit {
   collectionTime?: string | null;
   completedMonths: number;
   status: ChitStatus;
+  isBlocked?: boolean;
+  blockReason?: string | null;
+  blockedAt?: Date | null;
+  blockedBy?: Types.ObjectId | null;
   agentId?: Types.ObjectId | null;
   /** Agent subscription this chit was created under (drives plan expiry lock). */
   subscriptionId?: Types.ObjectId | null;
@@ -140,6 +144,14 @@ const chitSchema = new Schema<IChitDocument>(
       required: true,
       default: CHIT_STATUS.ACTIVE,
       index: true,
+    },
+    isBlocked: { type: Boolean, default: false, index: true },
+    blockReason: { type: String, default: null, maxlength: 500 },
+    blockedAt: { type: Date, default: null },
+    blockedBy: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
     },
     agentId: {
       type: Schema.Types.ObjectId,

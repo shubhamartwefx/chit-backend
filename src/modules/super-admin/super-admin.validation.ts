@@ -194,6 +194,14 @@ export const userStatusActionSchema = z.object({
   reason: z.string().min(5).max(500),
 });
 
+export const byCityQuerySchema = z.object({
+  state: z.string().trim().max(100).optional(),
+  city: z.string().trim().max(100).optional(),
+  area: z.string().trim().max(200).optional(),
+});
+
+export type ByCityQueryInput = z.infer<typeof byCityQuerySchema>;
+
 export type UserStatusActionInput = z.infer<typeof userStatusActionSchema>;
 
 const grantablePermissionListSchema = z

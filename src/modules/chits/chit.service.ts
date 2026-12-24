@@ -455,6 +455,9 @@ function toChitDto(
     ticketsRemaining,
     isTicketFull: ticketCount >= chit.maxBidders,
     status: chit.status,
+    isBlocked: Boolean(chit.isBlocked),
+    blockReason: chit.blockReason ?? null,
+    blockedAt: chit.blockedAt ?? null,
     // Read-only while the owning plan is expired; unlocks when a plan restores it.
     planLocked: options?.planLock?.locked ?? false,
     planExpiredOn: options?.planLock?.expiredOn
@@ -562,6 +565,14 @@ export class ChitService {
       filter.amountInLakhs = query.amountInLakhs;
     }
 
+    if (query.type) {
+      filter.type = query.type;
+    }
+
+    if (query.isBlocked !== undefined) {
+      filter.isBlocked = query.isBlocked ? true : { $ne: true };
+    }
+
     if (query.status) {
       if (
         query.status === CHIT_STATUS.DELETED &&
@@ -642,25 +653,47 @@ export class ChitService {
       match.branchStoreId = new Types.ObjectId(query.branchStoreId);
     }
 
-    const rows = await Chit.aggregate<{
-      _id: number;
-      chitCount: number;
-      bidderCount: number;
-    }>([
-      { $match: match },
-      {
-        $group: {
-          _id: '$amountInLakhs',
-          chitCount: { $sum: 1 },
-          bidderCount: { $sum: { $size: '$members' } },
+    const [rows, typeRows] = await Promise.all([
+      Chit.aggregate<{
+        _id: number;
+        chitCount: number;
+        bidderCount: number;
+      }>([
+        { $match: match },
+        {
+          $group: {
+            _id: '$amountInLakhs',
+            chitCount: { $sum: 1 },
+            bidderCount: { $sum: { $size: '$members' } },
+          },
         },
-      },
-      { $sort: { _id: 1 } },
+        { $sort: { _id: 1 } },
+      ]),
+      Chit.aggregate<{
+        _id: string;
+        chitCount: number;
+        bidderCount: number;
+      }>([
+        { $match: match },
+        {
+          $group: {
+            _id: '$type',
+            chitCount: { $sum: 1 },
+            bidderCount: { $sum: { $size: '$members' } },
+          },
+        },
+        { $sort: { _id: 1 } },
+      ]),
     ]);
 
     return {
       tiers: rows.map((row) => ({
         amountInLakhs: row._id,
+        chitCount: row.chitCount,
+        bidderCount: row.bidderCount,
+      })),
+      types: typeRows.map((row) => ({
+        type: row._id,
         chitCount: row.chitCount,
         bidderCount: row.bidderCount,
       })),
@@ -827,6 +860,10 @@ export class ChitService {
     }
     await assertChitPlanActive(chit, actor);
 
+    if (chit.isBlocked && actor.role !== USER_ROLES.SUPER_ADMIN) {
+      throw badRequest('Blocked chits cannot be deleted');
+    }
+
     chit.status = CHIT_STATUS.DELETED;
     await chit.save();
 
@@ -835,6 +872,48 @@ export class ChitService {
       chitCode: chit.chitCode,
       status: chit.status,
     };
+  }
+
+  async blockChit(actor: JwtPayload, id: string, reason: string) {
+    if (actor.role !== USER_ROLES.SUPER_ADMIN) {
+      throw accessDenied('Only super admin can block a chit');
+    }
+    const chit = await Chit.findOne(
+      buildScopedChitByIdFilter(actor, id, { includeDeleted: true })
+    );
+    if (!chit || chit.status === CHIT_STATUS.DELETED) {
+      throw notFound('Chit not found');
+    }
+    if (chit.isBlocked) {
+      throw badRequest('Chit is already blocked');
+    }
+    chit.isBlocked = true;
+    chit.blockReason = reason.trim();
+    chit.blockedAt = new Date();
+    chit.blockedBy = new Types.ObjectId(actor.sub);
+    await chit.save();
+    return toEnrichedChitDto(chit, { includeMembers: false, actor });
+  }
+
+  async unblockChit(actor: JwtPayload, id: string, reason: string) {
+    if (actor.role !== USER_ROLES.SUPER_ADMIN) {
+      throw accessDenied('Only super admin can unblock a chit');
+    }
+    const chit = await Chit.findOne(
+      buildScopedChitByIdFilter(actor, id, { includeDeleted: true })
+    );
+    if (!chit || chit.status === CHIT_STATUS.DELETED) {
+      throw notFound('Chit not found');
+    }
+    if (!chit.isBlocked) {
+      throw badRequest('Chit is not blocked');
+    }
+    chit.isBlocked = false;
+    chit.blockReason = reason.trim();
+    chit.blockedAt = null;
+    chit.blockedBy = null;
+    await chit.save();
+    return toEnrichedChitDto(chit, { includeMembers: false, actor });
   }
 
   async addMember(

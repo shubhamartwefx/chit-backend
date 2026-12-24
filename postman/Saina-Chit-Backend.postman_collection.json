@@ -1784,7 +1784,7 @@
                     "block"
                   ]
                 },
-                "description": "Requires manager tier or `*`. Set `{{userId}}` from List Agents / Bidders / Branch Stores. Revokes all sessions immediately. Blocked users cannot login (403 `ACCOUNT_BLOCKED` with reason)."
+                "description": "Requires manager tier or `*`. Set `{{userId}}` from List Agents / Bidders / Branch Stores. Revokes all sessions immediately. Blocked branch/super-admin users cannot login (403 `ACCOUNT_BLOCKED` with reason). Blocked agents and bidders may log in and see a locked dashboard; writes still return `ACCOUNT_BLOCKED`."
               },
               "response": []
             },
@@ -1819,6 +1819,75 @@
               "response": []
             }
           ]
+        },
+        {
+          "name": "Dashboard",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/super-admin/dashboard",
+              "host": ["{{apiBase}}"],
+              "path": ["super-admin", "dashboard"]
+            },
+            "description": "Counts, 7-day trends, monthly agent/bidder series, report-role totals, and custom chit totals."
+          },
+          "response": []
+        },
+        {
+          "name": "Analytics By City",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/super-admin/analytics/by-city?state=Karnataka&city=Bangalore",
+              "host": ["{{apiBase}}"],
+              "path": ["super-admin", "analytics", "by-city"],
+              "query": [
+                { "key": "state", "value": "Karnataka" },
+                { "key": "city", "value": "Bangalore" },
+                { "key": "area", "value": "Jayanagar", "disabled": true }
+              ]
+            },
+            "description": "Location rollup. Optional state/city/area filters. Returns items, totals, and filter catalogs."
+          },
+          "response": []
+        },
+        {
+          "name": "Block Chit",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Amount take and Runaway\"\n}"
+            },
+            "url": {
+              "raw": "{{apiBase}}/super-admin/chits/{{chitId}}/block",
+              "host": ["{{apiBase}}"],
+              "path": ["super-admin", "chits", "{{chitId}}", "block"]
+            },
+            "description": "Requires manager tier. Blocked chits stay listed and cannot be deleted by the agent."
+          },
+          "response": []
+        },
+        {
+          "name": "Unblock Chit",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Unblocked by super-admin from chit list.\"\n}"
+            },
+            "url": {
+              "raw": "{{apiBase}}/super-admin/chits/{{chitId}}/unblock",
+              "host": ["{{apiBase}}"],
+              "path": ["super-admin", "chits", "{{chitId}}", "unblock"]
+            },
+            "description": "Requires manager tier. Restores chit write access for the agent."
+          },
+          "response": []
         }
       ]
     },
