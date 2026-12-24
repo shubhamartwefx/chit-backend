@@ -11,6 +11,8 @@ import { registerTutorialsController } from '../offline-signup/register-tutorial
 import kycResubmitRoutes from '../kyc-resubmit/kyc-resubmit.routes';
 import { listTutorialsQuerySchema } from '../tutorials/tutorial.validation';
 import { authController } from './auth.controller';
+import { nomineeChangeRequestController } from '../nominee-change-requests/nominee-change-request.controller';
+import { createNomineeChangeRequestSchema } from '../nominee-change-requests/nominee-change-request.validation';
 import {
   nomineeSearchQuerySchema,
   refreshTokenSchema,
@@ -84,6 +86,19 @@ router.get(
   authenticate,
   validate(nomineeSearchQuerySchema, 'query'),
   (req, res, next) => authController.searchNominees(req, res, next)
+);
+
+router.get(
+  '/profile/nominee-change-requests/me',
+  authenticate,
+  (req, res, next) => nomineeChangeRequestController.getMine(req, res, next)
+);
+
+router.post(
+  '/profile/nominee-change-requests',
+  authenticate,
+  validate(createNomineeChangeRequestSchema),
+  (req, res, next) => nomineeChangeRequestController.createMine(req, res, next)
 );
 
 router.post('/logout', authenticate, (req, res, next) =>

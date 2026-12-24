@@ -294,6 +294,8 @@ export function buildExtraOpenApiPaths(bearer: { BearerAuth: never[] }[]) {
       patch: {
         tags: ['Auth'],
         summary: 'Update profile (phone2 / address / nominees)',
+        description:
+          'Nominees can be added (max 2) but cannot be changed or removed once linked. The nomineeUserIds list must include every already-linked nominee.',
         security: bearer,
         requestBody: {
           required: true,
@@ -331,6 +333,8 @@ export function buildExtraOpenApiPaths(bearer: { BearerAuth: never[] }[]) {
                   },
                   nomineeUserIds: {
                     type: 'array',
+                    description:
+                      'Full nominee list after the update. Existing nominee ids must be kept; only new ids may be appended. Max 2. Once added, a nominee cannot be replaced or removed.',
                     items: {
                       type: 'string',
                       pattern: '^[a-fA-F0-9]{24}$',
@@ -409,6 +413,128 @@ export function buildExtraOpenApiPaths(bearer: { BearerAuth: never[] }[]) {
           },
         ],
         responses: { '200': { description: 'Matches' } },
+      },
+    },
+    '/auth/profile/nominee-change-requests/me': {
+      get: {
+        tags: ['Auth'],
+        summary: 'Get latest nominee change request for the signed-in user',
+        description:
+          'Agent or bidder. Returns { request } with the latest request, or request: null.',
+        security: bearer,
+        responses: { '200': { description: 'Latest nominee change request' } },
+      },
+    },
+    '/auth/profile/nominee-change-requests': {
+      post: {
+        tags: ['Auth'],
+        summary: 'Request a nominee change',
+        description:
+          'Agent or bidder. Creates a pending replace request. Nominees stay unchanged until super-admin approves.',
+        security: bearer,
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: [
+                  'currentNomineeUserId',
+                  'requestedNomineeUserId',
+                  'reason',
+                ],
+                properties: {
+                  currentNomineeUserId: {
+                    type: 'string',
+                    pattern: '^[a-fA-F0-9]{24}$',
+                  },
+                  requestedNomineeUserId: {
+                    type: 'string',
+                    pattern: '^[a-fA-F0-9]{24}$',
+                  },
+                  reason: { type: 'string', minLength: 5, maxLength: 500 },
+                },
+              },
+            },
+          },
+        },
+        responses: { '200': { description: 'Pending nominee change request' } },
+      },
+    },
+    '/super-admin/nominee-change-requests': {
+      get: {
+        tags: ['Super Admin'],
+        summary: 'List nominee change requests',
+        security: bearer,
+        parameters: [
+          {
+            name: 'status',
+            in: 'query',
+            schema: {
+              type: 'string',
+              enum: ['pending', 'approved', 'rejected'],
+            },
+          },
+          {
+            name: 'role',
+            in: 'query',
+            schema: { type: 'string', enum: ['agent', 'bidder'] },
+          },
+          {
+            name: 'q',
+            in: 'query',
+            schema: { type: 'string' },
+          },
+        ],
+        responses: { '200': { description: 'Nominee change request list' } },
+      },
+    },
+    '/super-admin/nominee-change-requests/{id}/approve': {
+      post: {
+        tags: ['Super Admin'],
+        summary: 'Approve a nominee change request',
+        description:
+          'Replaces only the requested current nominee. Manager / full super-admin.',
+        security: bearer,
+        parameters: [
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', pattern: '^[a-fA-F0-9]{24}$' },
+          },
+        ],
+        responses: { '200': { description: 'Approved request' } },
+      },
+    },
+    '/super-admin/nominee-change-requests/{id}/reject': {
+      post: {
+        tags: ['Super Admin'],
+        summary: 'Reject a nominee change request',
+        security: bearer,
+        parameters: [
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', pattern: '^[a-fA-F0-9]{24}$' },
+          },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['reviewNote'],
+                properties: {
+                  reviewNote: { type: 'string', minLength: 5, maxLength: 500 },
+                },
+              },
+            },
+          },
+        },
+        responses: { '200': { description: 'Rejected request' } },
       },
     },
     '/auth/security': {
